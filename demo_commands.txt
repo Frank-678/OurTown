@@ -1,0 +1,31 @@
+# Example live session. Lines beginning with # are documentation only;
+# paste the non-comment lines interactively.
+
+win A
+refuse
+open A
+
+win B -> open B
+win A -> move B.in
+
+# Full / short / symbolic forms can be mixed:
+grant A
+get gun
+
+A
++#bullet
+
+A
++#bullet
+
+A
+ap bullet[1] bullet[2]
+
+A
+load gun ap
+
+A
+aim gun B.in via door
+
+A
+fire gun ap
