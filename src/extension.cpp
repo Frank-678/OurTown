@@ -24,7 +24,7 @@ void ExtensionRegistry::registerExtension(shared_ptr<IActionExtension> extension
         // would create an extension command that normalization can never deliver.
         "mv","go","walk","run","j31","jump","o","c","l","ctdbd","w","take-new","toggle","switch","ap","ld",
         "pick","collect","take","cult","wand","stab","slash","selfhit","sx","drag","a","ad","aw","shoot",
-        "teleport","cheat","propose"
+        "teleport","cheat","propose","up","down","in","out"
     };
     vector<string> canonicalVerbs;set<string> localVerbs;
     for(string verb:extension->verbs()){

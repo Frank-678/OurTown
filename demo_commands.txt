@@ -1,4 +1,4 @@
-# OTL/1.2 compact live-session examples.
+# OTL/1.3 compact live-session examples.
 # Lines beginning with # are documentation; paste only the other lines.
 
 # In a two-player match, either player may contribute compatibility steps:
@@ -50,6 +50,18 @@ rep B A
 # A marked move is deliberate and is rejected if the same transition is legal:
 A
 ~~>C.roof
+
+# Tower floor 1 is split; t1 means t1.in. Relative words use the actor's position:
+A
+t1.out
+A
+in
+A
+up
+A
+down
+A
+out
 
 # Any included well-formed illegal actor action is accidental; cheat marks deliberate:
 A

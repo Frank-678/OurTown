@@ -31,6 +31,8 @@ public:
 
 Extension `execute` and illegal-effect methods are `const`: per-match mutable data belongs in `Game` or an explicitly modeled extension state, not hidden plugin globals. Unknown exceptions restore the action transaction. Observation-hook exceptions are isolated after resolution so they cannot corrupt an accepted action.
 
+Legality hooks, owned-command execution, and illegal-effect calculation receive the unmarked base `ActionCommand` (`deliberate=false`). This is a security and rules invariant: an extension cannot inspect the `cheat` marker and use that marker itself to make an otherwise legal action illegal. Post-action observers receive the original classified command for audit/UI purposes.
+
 ## Compatibility rules
 
 - IDs use lowercase-friendly reverse-domain form such as `org.example.feature` and may contain letters, digits, `.`, `_`, `-`.
@@ -45,7 +47,7 @@ Planned registries can cover content definitions, scenario directives, localizat
 An installed build exports `OurTown::Core` and `OurTown::Cli` with same-major version compatibility. A standalone first-party module can therefore own its executable and registry:
 
 ```cmake
-find_package(OurTown 2.2 REQUIRED)
+find_package(OurTown 2.3 REQUIRED)
 add_executable(my_game main.cpp)
 target_link_libraries(my_game PRIVATE OurTown::Cli)
 ```

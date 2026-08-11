@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(our_town VERSION 2.2.0 LANGUAGES CXX)
+project(our_town VERSION 2.3.0 LANGUAGES CXX)
 
 option(OT_BUILD_CLI "Build the terminal frontend" ON)
 option(OT_BUILD_TESTS "Build automated tests" ON)

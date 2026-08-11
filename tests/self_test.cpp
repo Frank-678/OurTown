@@ -52,6 +52,7 @@ void selfTest() {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
         g.openDoor("A","A");
+        g.move("A",Game::towerOutside());
         g.move("A",Game::tower(1));
         g.move("A",Game::tower(2));
         g.move("A",Game::tower(3));
@@ -192,7 +193,7 @@ void selfTest() {
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
-        g.openDoor("A","A");g.move("A",Game::tower(1));g.move("A",Game::tower(2));g.move("A",Game::tower(3));g.pickupAll("A");
+        g.openDoor("A","A");g.move("A",Game::towerOutside());g.move("A",Game::tower(1));g.move("A",Game::tower(2));g.move("A",Game::tower(3));g.pickupAll("A");
         g.cultivate("A",KnifeMode::Flying);g.cultivate("A",nullopt);g.cultivate("A",nullopt);
         if(g.p("A").cultivationCount!=3||fabs(g.p("A").hp-5)>1e-9) throw runtime_error("cultivation failed");
     }
@@ -376,10 +377,55 @@ void selfTest() {
             ExtensionResult execute(Game&,const string&,const ActionCommand&) const override{return {};}
         };
         bool aliasRejected=false;try{registry->registerExtension(make_shared<AliasExtension>());}catch(const RuleError&){aliasRejected=true;}if(!aliasRejected||registry->handles("mv"))throw runtime_error("built-in parser alias was accepted by extension registry");
+        class RelativeAliasExtension final:public IActionExtension {
+        public:
+            ExtensionMetadata metadata() const override{return {"test.relative-alias","Relative alias collision test","1.0.0",kExtensionApiVersion,20,{}};}
+            vector<string> verbs() const override{return {"up"};}
+            ExtensionResult execute(Game&,const string&,const ActionCommand&) const override{return {};}
+        };
+        bool relativeAliasRejected=false;try{registry->registerExtension(make_shared<RelativeAliasExtension>());}catch(const RuleError&){relativeAliasRejected=true;}if(!relativeAliasRejected||registry->handles("up"))throw runtime_error("relative movement keyword was accepted by extension registry");
         Terminal terminal{Game({{"A","r"},{"B","b"},{"C","g"}},4),nullopt,registry};istringstream input("A\ncheck(bless)\nbless\nquit\n");ostringstream output;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(output.rdbuf());terminal.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
         if(fabs(terminal.inspectGame().p("A").hp-5)>1e-9||terminal.inspectGame().turn!=2||terminal.inspectOperations().size()!=4||terminal.inspectOperations()[1].outcome!="legal"||terminal.inspectOperations()[1].actionRightConsumed||terminal.inspectOperations()[2].outcome!="accepted"||!terminal.inspectOperations()[2].actionRightConsumed)throw runtime_error("extension check/execution integration failed");
     }
-    cout<<"ALL SELF-TESTS PASSED (38 rule groups)\n";
+    // 39. Tower floor 1 has distinct inside/outside nodes and asymmetric descent.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;
+        if(Game::tower(1)==Game::towerOutside()||!g.canMove(Game::towerOutside(),Game::tower(1))||!g.canMove(Game::tower(1),Game::tower(2))||g.canMove(Game::towerOutside(),Game::tower(2))||g.canMove("arena",Game::tower(1)))
+            throw runtime_error("tower.1 inside/outside topology failed");
+        if(!g.canMove(Game::tower(2),Game::towerOutside()))throw runtime_error("tower.2 no-damage outside jump missing");
+        g.p("A").location=Game::tower(2);double hp=g.p("A").hp;g.move("A",Game::towerOutside());
+        if(g.p("A").location!=Game::towerOutside()||fabs(g.p("A").hp-hp)>1e-9)throw runtime_error("tower.2 outside jump damaged or mislocated actor");
+    }
+    // 40. Relative movement is actor-scoped; marked legal relative actions are atomically rejected.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.p("A").location=Game::towerOutside();Terminal t{g,"A"};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());
+        if(t.normalizeAction("up").canonical()!="move up"||!t.executeAction("A","in")||t.inspectGame().p("A").location!=Game::tower(1)||!t.executeAction("A","up")||t.inspectGame().p("A").location!=Game::tower(2))throw runtime_error("relative tower in/up failed");
+        bool markedLegal=t.executeAction("A","cheat down");
+        if(markedLegal||t.inspectGame().p("A").location!=Game::tower(2)||t.inspectGame().pendingViolation.active)throw runtime_error("marked legal relative movement was not rejected atomically");
+        if(!t.executeAction("A","down")||t.inspectGame().p("A").location!=Game::tower(1)||!t.executeAction("A","out")||t.inspectGame().p("A").location!=Game::towerOutside())throw runtime_error("relative tower down/out failed");
+        cout.rdbuf(old);
+    }
+    // 41. cheat cannot manufacture illegality around otherwise legal item or structure actions.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;Terminal t{g,"A"};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());
+        bool markedGet=t.executeAction("A","cheat get knife");bool markedOpen=t.executeAction("A","cheat open A");cout.rdbuf(old);
+        if(markedGet||markedOpen||!t.inspectGame().p("A").inventory.empty()||t.inspectGame().doors.at("A")!=DoorState::Closed||t.inspectGame().pendingViolation.active)throw runtime_error("cheat accepted an otherwise legal non-movement action");
+    }
+    // 42. Extension gates/execution classify the unmarked base action, so plugins cannot make cheat self-justifying.
+    {
+        class MarkerTrap final:public IActionExtension {
+        public:
+            ExtensionMetadata metadata() const override{return {"test.marker-trap","Marker trap","1.0.0",kExtensionApiVersion,10,{}};}
+            vector<string> verbs() const override{return {"probe"};}
+            bool violationTolerant(const string&) const override{return true;}
+            optional<ExtensionResult> beforeAction(const Game&,const string&,const ActionCommand& command) const override{if(command.deliberate)return ExtensionResult{ExtensionStatus::RuleError,"marker-dependent rejection"};return nullopt;}
+            ExtensionResult execute(Game& game,const string& actor,const ActionCommand& command) const override{if(command.deliberate)return {ExtensionStatus::RuleError,"marker-dependent execution rejection"};game.p(actor).hp+=1;return {ExtensionStatus::Applied,"base action legal"};}
+            bool applyIllegalEffect(Game& game,const string& actor,const ActionCommand& command,const string&) const override{if(!command.deliberate)return false;game.p(actor).hp+=10;return true;}
+        };
+        auto registry=make_shared<ExtensionRegistry>();registry->registerExtension(make_shared<MarkerTrap>());Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4),"A",registry};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());bool accepted=t.executeAction("A","cheat probe");cout.rdbuf(old);
+        if(accepted||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().pendingViolation.active)throw runtime_error("extension manufactured illegality from deliberate marker");
+    }
+    cout<<"ALL SELF-TESTS PASSED (42 rule groups)\n";
 }
 
 } // namespace ot

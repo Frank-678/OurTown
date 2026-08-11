@@ -36,7 +36,18 @@ string resolveLocationToken(const Game& game, string token) {
     replace(folded.begin(), folded.end(), '/', ':');
     if (game.locations.count(token)) return token;
     if (game.locations.count(folded)) return folded;
-    if (folded == "t1" || folded == "tower1" || folded == "tower.1" || folded == "tower:1") return Game::tower(1);
+    const set<string> towerOneInside = {
+        "t1", "t1:in", "t1:inside", "t1.in", "t1.inside",
+        "tower1", "tower1:in", "tower1:inside", "tower1.in", "tower1.inside",
+        "tower.1", "tower.1.in", "tower.1.inside", "tower:1", "tower:1:in", "tower:1:inside"
+    };
+    const set<string> towerOneOutside = {
+        "t1:out", "t1:outside", "t1.out", "t1.outside", "t1-out",
+        "tower1:out", "tower1:outside", "tower1.out", "tower1.outside",
+        "tower.1.out", "tower.1.outside", "tower:1:out", "tower:1:outside"
+    };
+    if (towerOneInside.count(folded)) return Game::tower(1);
+    if (towerOneOutside.count(folded)) return Game::towerOutside();
     if (folded == "t2" || folded == "tower2" || folded == "tower.2" || folded == "tower:2") return Game::tower(2);
     if (folded == "t3" || folded == "tower3" || folded == "tower.3" || folded == "tower:3") return Game::tower(3);
     if (folded == "arena" || folded == "church") return folded;
@@ -50,6 +61,31 @@ string resolveLocationToken(const Game& game, string token) {
         if (roof.count(folded)) return Game::roof(house);
     }
     throw CommandError("Unknown location: " + token + ". Use 'map'.");
+}
+
+string resolveMovementTargetToken(const Game& game, const string& actor, string token) {
+    const string direction=lower(trim(token));
+    if(direction!="up"&&direction!="down"&&direction!="in"&&direction!="out")
+        return resolveLocationToken(game,std::move(token));
+
+    const Player& player=game.p(actor);
+    const Location& here=game.loc(player.location);
+    if(direction=="in"){
+        if(here.kind==LocKind::HouseOutside)return Game::inside(here.house);
+        if(here.kind==LocKind::TowerOutside)return Game::tower(1);
+    }else if(direction=="out"){
+        if(here.kind==LocKind::HouseInside)return Game::outside(here.house);
+        if(here.kind==LocKind::TowerInside)return Game::towerOutside();
+    }else if(direction=="up"){
+        if(here.kind==LocKind::HouseInside)return Game::roof(here.house);
+        if(here.kind==LocKind::TowerInside)return Game::tower(2);
+        if(here.kind==LocKind::Tower&&here.towerFloor==2)return Game::tower(3);
+    }else{
+        if(here.kind==LocKind::HouseRoof)return Game::inside(here.house);
+        if(here.kind==LocKind::Tower&&here.towerFloor==3)return Game::tower(2);
+        if(here.kind==LocKind::Tower&&here.towerFloor==2)return Game::tower(1);
+    }
+    throw RuleError("Relative movement '"+direction+"' has no destination from "+player.location+".");
 }
 
 } // namespace ot

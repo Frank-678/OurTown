@@ -14,6 +14,10 @@ string Terminal::resolveLocation(string t) const{
         return resolveLocationToken(game,std::move(t));
     }
 
+string Terminal::resolveMovementTarget(const string& actor,string t) const{
+        return resolveMovementTargetToken(game,actor,std::move(t));
+    }
+
 AmmoType Terminal::parseAmmo(string t){t=lower(t);if(t=="n"||t=="normal"||t=="std")return AmmoType::Normal;if(t=="ap"||t=="armor-piercing"||t=="piercing")return AmmoType::AP;throw CommandError("Ammo must be normal|n or ap.");}
 
 KnifeMode Terminal::parseKnifeMode(string t){t=lower(t);if(t=="n"||t=="normal")return KnifeMode::Normal;if(t=="f"||t=="fly"||t=="flying")return KnifeMode::Flying;throw CommandError("Knife mode must be normal|n or flying|f.");}

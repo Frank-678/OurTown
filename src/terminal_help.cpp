@@ -16,7 +16,7 @@ void Terminal::printHelp() const{
                 <<"Universal explicit forms are shown first; conditional shortcuts are grouped below.\n";
         }
         cout << R"HELP(
-=== Our Town Language OTL/1.2 ===
+=== Our Town Language OTL/1.3 ===
 Every accepted surface form is normalized to one canonical action before rules execute.
 ASCII and full-width ！ ？ ～ ｜ ， ： （ ） ＃ ＋ － ＞ ＜ ＠ are equivalent.
 
@@ -32,11 +32,13 @@ Core symbols
   +  acquire/pick: +knife | +gun | +bullet | +* | +@B/#12
   -  drop: -#12 | -knife | -*
   >  ordinary move: >B.in | ->B.in (illegal result derives accidental)
-  ~~> marked illegal move: ~~>B.in | ~>B.in | cheat B.in (derives deliberate)
+  ~~> marked-illegal move: ~~>B.in | ~>B.in | cheat B.in (legal base action is rejected)
   @/#/^  player / item / location sigils
 
 Movement and structures
   move B.in | mv to B.in | B.in move | B.in | >B/in
+  up | down | in | out              actor-relative movement
+  t1 | t1.in | t1.out | t2 | t3    t1 defaults to t1.in
   open B | door B open | B door open | B open door
   jump31 | jump | j31
   dog | ctdbd | !!door
@@ -72,6 +74,7 @@ Cultivation / violation / Report
   cultivate normal|flying          (choice required on first cultivation)
   cheat <actor-action>              deliberate prefix for state-changing actor actions
   cheat move B.roof | teleport B.roof | ~~>B.roof | ~>B.roof
+  A marked action is accepted only if its unmarked base action is currently illegal.
   report A on B | rep A B | @A!@B
   point r s | rps rock scissors | (r:s)
   Intent cannot be typed: ordinary syntax derives accidental; marked syntax derives deliberate.
@@ -143,7 +146,9 @@ void Terminal::printLanguage() const{
     }
 
 void Terminal::printMap() const{
-        cout<<"Locations:\n  tower.1 / tower.2 / tower.3 / arena / church\n";
+        cout<<"Locations:\n  tower.1.in / tower.1.out / tower.2 / tower.3 / arena / church\n"
+              "  t1 and tower.1 resolve to tower.1.in; only tower.1.in connects upward.\n"
+              "  tower.2 -> tower.1.out is a one-way no-damage jump.\n";
         for(auto& [h,p]:game.players)cout<<"  "<<h<<".in / "<<h<<".out / "<<h<<".roof  (also "<<h<<":inside etc.)\n";
     }
 

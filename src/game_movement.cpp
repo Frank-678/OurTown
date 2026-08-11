@@ -3,6 +3,9 @@ namespace ot {
 
 bool Game::groundAccessible(const Location& a,const Location& b) const{
         if(a.z!=1||b.z!=1) return false;
+        if(a.kind==LocKind::TowerInside||b.kind==LocKind::TowerInside)
+            return (a.kind==LocKind::TowerInside&&b.kind==LocKind::TowerOutside)||
+                   (a.kind==LocKind::TowerOutside&&b.kind==LocKind::TowerInside);
         if(a.kind==LocKind::HouseInside){auto s=doors.at(a.house);if(s!=DoorState::Open&&s!=DoorState::Destroyed)return false;}
         if(b.kind==LocKind::HouseInside){auto s=doors.at(b.house);if(s!=DoorState::Open&&s!=DoorState::Destroyed)return false;}
         return true;
@@ -13,7 +16,10 @@ bool Game::canMove(const string& a,const string& b) const{
         const auto& s=loc(a);
         const auto& d=loc(b);
         if(groundAccessible(s,d))return true;
+        if(s.kind==LocKind::TowerInside&&d.kind==LocKind::Tower&&d.towerFloor==2)return true;
+        if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerInside)return true;
         if(s.kind==LocKind::Tower&&d.kind==LocKind::Tower)return abs(s.towerFloor-d.towerFloor)==1;
+        if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerOutside)return true;
         if(s.kind==LocKind::Tower&&s.towerFloor==3&&d.kind==LocKind::HouseRoof)return true;
         if(((s.kind==LocKind::HouseInside&&d.kind==LocKind::HouseRoof)||
             (s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseInside))&&
@@ -93,7 +99,7 @@ void Game::ordinaryMove(const string& name,const string& dst){moveImpl(name,dst,
 
 void Game::deliberateMove(const string& name,const string& dst){moveImpl(name,dst,Intent::Deliberate);}
 
-void Game::jump31(const string& name){Player& q=beginAction(name,"jump31");if(q.location!=tower(3))throw RuleError("Direct jump31 is only available from tower.3.");q.location=tower(1);q.hp-=1;log.push_back(name+" jumps tower.3 -> tower.1 and loses 1 HP.");finishAction(q,"jump31");}
+void Game::jump31(const string& name){Player& q=beginAction(name,"jump31");if(q.location!=tower(3))throw RuleError("Direct jump31 is only available from tower.3.");q.location=tower(1);q.hp-=1;log.push_back(name+" jumps tower.3 -> tower.1.in and loses 1 HP.");finishAction(q,"jump31");}
 
 void Game::wake(const string& name){Player& q=beginAction(name,"wake",true);if(q.stun<=0)throw RuleError("No stun to wake from.");q.stun--;q.lastOwnAction="wake";log.push_back(name+" wakes once -> S="+to_string(q.stun)+", M="+to_string(q.stunCap)+".");}
 

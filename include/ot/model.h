@@ -10,7 +10,7 @@ enum class WindowState { Intact, Destroyed };
 enum class KnifeMode { Normal, Flying };
 enum class AmmoType { Normal, AP };
 enum class ItemKind { Knife, Gun, Bullet, Wand };
-enum class LocKind { HouseInside, HouseRoof, HouseOutside, Tower, Open };
+enum class LocKind { HouseInside, HouseRoof, HouseOutside, TowerInside, TowerOutside, Tower, Open };
 enum class Intent { Accidental, Deliberate };
 enum class Phase { Compatibility, Standard };
 enum class Throw { Rock, Paper, Scissors };

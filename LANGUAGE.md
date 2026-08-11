@@ -1,9 +1,9 @@
-# Our Town Language — OTL 1.2
+# Our Town Language — OTL 1.3
 
 OTL is the executable command language of the C++ Core profile. Many surface forms normalize to one small canonical language. Normalization never bypasses rule validation.
 
 ```text
-language OTL version 1.2;
+language OTL version 1.3;
 profile core;
 report point;
 victory team-elimination;
@@ -46,9 +46,11 @@ PlayerId       := declared player name
 TeamId         := declared fixed team name
 HP             := positive real number
 ItemId         := positive integer
-Location       := house-part | tower-floor | arena | church
+Location       := house-part | tower-part | arena | church
 HousePart      := PLAYER.in | PLAYER.out | PLAYER.roof
-TowerFloor     := tower.1 | tower.2 | tower.3
+TowerPart      := tower.1.in | tower.1.out | tower.2 | tower.3
+RelativeMove   := up | down | in | out
+MovementTarget := Location | RelativeMove
 ItemSelector   := #N | gun[N] | knife[/n|/f] | bullet | ap | wand
 AmmoType       := normal | ap
 KnifeMode      := normal | flying
@@ -171,8 +173,8 @@ action ::= move | marked_move | jump | door_action | dog | wake
          | cultivate | knife | self | suplex | pull
          | aim | fire | throw_knife | compat | refuse ;
 
-move          ::= "move" Location ;
-marked_move   ::= "marked-move" Location ;
+move          ::= "move" MovementTarget ;
+marked_move   ::= "marked-move" MovementTarget ;
 jump          ::= "jump31" ;
 door_action   ::= ("open" | "close" | "lock") PLAYER ;
 dog           ::= "dog" ;
@@ -202,7 +204,7 @@ Direct `aimdoor`/`aimwindow` is not a canonical action. A door or window may onl
 
 The violation-tolerant set consists of state-changing actor actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire. Winner submission, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are excluded.
 
-For every included action, ordinary syntax derives `accidental` only when the well-formed action violates an active rule. Prefixing the same action with `cheat` derives `deliberate`. A `cheat` prefix on an otherwise legal action is rejected atomically and retains the action right.
+For every included action, ordinary syntax derives `accidental` only when the well-formed action violates an active rule. Prefixing the same action with `cheat` does not itself establish illegality: the engine evaluates the identical unmarked base action. Only a base action that is currently illegal may become `deliberate`. If the base action is legal, the marked transaction is rejected atomically and retains the action right.
 
 Movement also has dedicated deliberate spellings:
 
@@ -210,6 +212,7 @@ Ordinary surface family:
 
 ```text
 move B.in | mv B.in | go B.in | B.in move | B.in | >B.in | ->B.in
+up | down | in | out | move up | >down
 ```
 
 Marked surface family:
@@ -226,7 +229,39 @@ Normalization attaches an immutable source:
 | ordinary | commit ordinary legal movement | provisionally apply and derive `accidental` |
 | marked | reject atomically; retain action right | provisionally apply and derive `deliberate` |
 
-A marked no-op is rejected. No `a/d` option exists.
+A marked no-op is rejected. The same legality invariant applies to all included actions, not only movement: for example, `cheat open A` is rejected when ordinary `open A` is legal. No `a/d` option exists.
+
+### 8.1 Tower-floor-1 and relative resolution
+
+`tower.1` is no longer one undifferentiated location:
+
+```text
+t1 | t1.in | tower.1 | tower.1.in   -> tower.1.inside
+t1.out | tower.1.out                -> tower.1.outside
+```
+
+Legal tower edges are:
+
+```text
+ground <-> tower.1.outside <-> tower.1.inside <-> tower.2 <-> tower.3
+                                      tower.2 -> tower.1.outside  # no-damage jump
+```
+
+The jump edge is one-way. In particular, `tower.1.outside -> tower.2` is illegal; only `tower.1.inside` may go upstairs.
+
+Relative words are resolved after the actor is known:
+
+| Actor location | `in` | `out` | `up` | `down` |
+|---|---|---|---|---|
+| `X.out` | `X.in` | — | — | — |
+| `X.in` | — | `X.out` | `X.roof` | — |
+| `X.roof` | — | — | — | `X.in` |
+| `t1.out` | `t1.in` | — | — | — |
+| `t1.in` | — | `t1.out` | `t2` | — |
+| `t2` | — | — | `t3` | `t1.in` |
+| `t3` | — | — | — | `t2` |
+
+`t2 -> t1.out` is selected explicitly with `t1.out`; `down` means the ordinary one-floor descent to `t1.in`. A relative word whose table cell is `—` remains syntactically valid but violates the positional rule, so it enters the ordinary accidental/deliberate violation transaction rather than becoming an unknown command.
 
 For non-movement actions, use `cheat <action>`, for example `cheat open B`, `cheat steal B #12`, or `cheat fire gun ap`. The command must still be syntactically complete and its identifiers/selectors must resolve. A malformed command is `ERROR`, not a violation.
 
@@ -389,6 +424,8 @@ item           ::= "knife" ["#" ItemId] [":" KnifeMode]
 
 Supported player keys are `team`, `hp=CURRENT[/INITIAL]`, `loc`, `s`, `m`, `v`, `defaults`, `cult`, `status`, and `last`. Status is `alive`, `dead`, `dq`, or `absent`. World directives accept all public door/window states, turn/phase, exact current action right, compatibility step/last contributor, and a live dog reaction window.
 
+Scenario locations use absolute coordinates. `t1`/`tower.1` load `tower.1.inside`; use `t1.out`/`tower.1.out` for the distinct exterior node. Relative movement words are live actions and are not valid saved coordinates.
+
 Omitted player state defaults to team=self, HP `4/4`, own interior, S/V/cultivation 0, M=3, defaults on, alive, empty inventory, and no Aim. Omitted world state defaults to turn 1 Standard, closed doors, intact windows, empty ground (no implicit wand), and no current action right/progress/window. Item IDs may be fixed with `#N`; omitted IDs are allocated without colliding with any reserved explicit ID. Gun chamber lists preserve round order and hold at most two rounds.
 
 Because Aim selects an inventory weapon, each player's `inventory` directive must precede that player's non-`none` `aim` directive. Scenario validation rejects an unresolved weapon rather than inventing one.
@@ -397,10 +434,10 @@ Because Aim selects an inventory weapon, each player's `inventory` directive mus
 
 An `IActionExtension` may claim one or more non-reserved canonical verbs. All built-in verbs, aliases, meta/report/RPS words, and intent markers are reserved. Commands are normalized first and then routed through the immutable match registry.
 
-Every live action follows the same extension-aware pipeline: ordered read-only pre-action gates, atomic built-in or custom execution, rule/violation classification, snapshot resolution, then failure-isolated read-only observers. `check(...)` runs a copied game through that identical pipeline. An extension command is eligible for `cheat` and accidental violation handling only when it explicitly opts into violation tolerance; its illegal effect must be deterministic and state-model based.
+Every live action follows the same extension-aware pipeline: ordered read-only pre-action gates, atomic built-in or custom execution, rule/violation classification, snapshot resolution, then failure-isolated read-only observers. `check(...)` runs a copied game through that identical pipeline. Pre-action gates, owned execution, and illegal-effect calculation receive the unmarked base command so an extension cannot make `cheat` self-justifying; observers may inspect the final classified command. An extension command is eligible for `cheat` and accidental violation handling only when it explicitly opts into violation tolerance; its illegal effect must be deterministic and state-model based.
 
 The v1 interface is a statically registered C++ API. Content definitions, scenario directives, localization, bots, UI panels, replay analysis, server policy, achievements, and platform services are intended as separate registries/adapters. A dynamic-library ABI is deliberately deferred until version negotiation, trust, permissions, and process isolation have a concrete design.
 
 ## 17. Profile boundary
 
-OTL/Core 1.2 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.
+OTL/Core 1.3 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.

@@ -43,7 +43,9 @@ string Game::roof(const string& h){return h+":roof";}
 
 string Game::outside(const string& h){return h+":outside";}
 
-string Game::tower(int f){return "tower:"+to_string(f);}
+string Game::tower(int f){return f==1?"tower:1:inside":"tower:"+to_string(f);}
+
+string Game::towerOutside(){return "tower:1:outside";}
 
 Item Game::makeItem(ItemKind k){
         Item x; x.id=nextItemId++; x.kind=k;
@@ -75,7 +77,13 @@ void Game::addHouse(const string& h){
         ground[inside(h)]={}; ground[roof(h)]={}; ground[outside(h)]={};
     }
 
-void Game::addTower(){for(int f=1;f<=3;++f){string k=tower(f);locations[k]=Location{k,LocKind::Tower,f,"",f,"tower"};ground[k]={};}}
+void Game::addTower(){
+        const string in=tower(1),out=towerOutside();
+        locations[in]=Location{in,LocKind::TowerInside,1,"",1,"tower"};
+        locations[out]=Location{out,LocKind::TowerOutside,1,"",1,"tower:outside"};
+        ground[in]={};ground[out]={};
+        for(int f=2;f<=3;++f){string k=tower(f);locations[k]=Location{k,LocKind::Tower,f,"",f,"tower"};ground[k]={};}
+}
 
 void Game::requireAlive(Player& q){
         if (!q.alive) throw RuleError(q.name + (q.absent?" is absent/disqualified.":q.disqualified?" is disqualified.":" is dead."));

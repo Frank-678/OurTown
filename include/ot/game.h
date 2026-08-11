@@ -35,6 +35,7 @@ public:
     static string roof(const string& h);
     static string outside(const string& h);
     static string tower(int f);
+    static string towerOutside();
 
     Item makeItem(ItemKind k);
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.0
+
+- Split tower floor 1 into distinct inside/outside nodes; `t1` remains the inside default.
+- Restricted upward tower access to `t1.in` and added the one-way no-damage `t2 -> t1.out` jump.
+- Added actor-relative `up`, `down`, `in`, and `out` movement with violation/`check(...)` parity.
+- Reinforced the marked-action invariant: `cheat`, `teleport`, `~>`, and `~~>` are rejected whenever the identical unmarked action is legal.
+- Expanded the movement, extension, and marked-legality regression suite to 42 rule groups.
+
 ## 2.2.0
 
 - Corrected CALLBACK so the violating right is skipped and the submitted winner receives the current right.

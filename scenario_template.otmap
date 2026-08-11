@@ -3,6 +3,7 @@ OTMAP/1
 # V=0, defaults=on, cultivation=0, status=alive, no inventory, no Aim.
 # Omitted world state: turn 1, Standard, closed doors, intact windows,
 # empty ground (including no wand), no compatibility/dog window/action right.
+# Tower aliases: t1/tower.1 mean tower.1.in; tower.1.out is a distinct node.
 
 player A team=red hp=3/5 loc=tower.3 s=1 m=3 v=0 defaults=on cult=2 status=alive
 player B team=blue

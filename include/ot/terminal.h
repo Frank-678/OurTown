@@ -41,6 +41,8 @@ public:
 
     string resolveLocation(string t) const;
 
+    string resolveMovementTarget(const string& actor,string t) const;
+
     static AmmoType parseAmmo(string t);
     static KnifeMode parseKnifeMode(string t);
     static Throw parseThrow(string t);

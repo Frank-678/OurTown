@@ -46,6 +46,7 @@ ActionCommand Terminal::normalizeAction(string line) const{
         }
 
         // Compact symbolic layer.
+        if(c=="->"&&parts.size()==2)return {"move",{parts[1]}};
         if(c.rfind("->",0)==0&&c.size()>2)return {"move",{parts[0].substr(2)}};
         if(c.size()>1&&c[0]=='>'&&c[1]!='>')return {"move",{parts[0].substr(1)}};
         if(c=="+&*"||c=="+*")return {"pickup",{}};
@@ -63,6 +64,9 @@ ActionCommand Terminal::normalizeAction(string line) const{
         if(c=="!!door"||c=="door!!")return {"dog",{}};
         if(c.rfind("!#",0)==0){vector<string> a={parts[0].substr(2)};for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"fire",a};}
         if(c.rfind("\\@",0)==0||c.rfind("<@",0)==0)return {"pull",{parts[0].substr(2)}};
+
+        // Contextual movement words are resolved only after an actor is known.
+        if(parts.size()==1&&(c=="up"||c=="down"||c=="in"||c=="out"))return {"move",{c}};
 
         // A bare location is an implicit move.
         if(parts.size()==1){try{return {"move",{resolveLocation(parts[0])}};}catch(const CommandError&){} }

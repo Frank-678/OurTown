@@ -2,7 +2,7 @@
 namespace ot {
 
 bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& command){
-        if(extensions&&extensions->handles(command.verb)){try{return extensions->applyIllegalEffect(game,actor,command,"extension rule rejection");}catch(...){return false;}}
+        if(extensions&&extensions->handles(command.verb)){try{ActionCommand base=command;base.deliberate=false;return extensions->applyIllegalEffect(game,actor,base,"extension rule rejection");}catch(...){return false;}}
         Game start=game;
         try{
             string c=command.verb;vector<string> parts={c};parts.insert(parts.end(),command.args.begin(),command.args.end());
@@ -11,14 +11,14 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
             auto finish=[&](const string& action){game.finishAction(q,action);};
             if(c=="move"){
                 if(parts.size()!=2)return false;
-                string dst=resolveLocation(parts[1]);
+                string dst=resolveMovementTarget(actor,parts[1]);
                 if(q.location==dst)return false;
                 q.location=dst;finish("move");return true;
             }
             if(c=="jump31"){
                 if(q.location==Game::tower(1))return false;
                 begin("jump31");q.location=Game::tower(1);q.hp-=1;
-                game.log.push_back(actor+" provisionally forces jump31 -> tower:1 and loses 1 HP.");finish("jump31");return true;
+                game.log.push_back(actor+" provisionally forces jump31 -> tower:1:inside and loses 1 HP.");finish("jump31");return true;
             }
             if(c=="open"||c=="close"||c=="lock"){
                 string h=parts.size()==2?resolveHouse(parts[1]):adjacentHouse(actor);begin(c);
@@ -117,8 +117,12 @@ bool Terminal::executeAction(const string& actor,string line){
             command=normalizeAction(line);
             c=command.verb;
             vector<string> parts={c};parts.insert(parts.end(),command.args.begin(),command.args.end());
+            ActionCommand baseCommand=command;baseCommand.deliberate=false;
 
-            if(extensions)if(auto decision=extensions->beforeAction(game,actor,command)){
+            // Rule legality belongs to the base action. Intent syntax may classify
+            // an already-illegal action, but extensions cannot make legality depend
+            // on whether cheat/~ was typed.
+            if(extensions)if(auto decision=extensions->beforeAction(game,actor,baseCommand)){
                 if(decision->status==ExtensionStatus::CommandError)throw CommandError(decision->message);
                 if(decision->status==ExtensionStatus::RuleError)throw RuleError(decision->message);
             }
@@ -129,7 +133,7 @@ bool Terminal::executeAction(const string& actor,string line){
 
             if(c=="move"){
                 if(parts.size()!=2)throw CommandError("Usage: move <location>");
-                movementTarget=resolveLocation(parts[1]);
+                movementTarget=resolveMovementTarget(actor,parts[1]);
                 if(phaseViolation){
                     string src=game.p(actor).location;game=before;
                     if(src!=*movementTarget)game.recordPositionViolation(actor,command.deliberate?Intent::Deliberate:Intent::Accidental,command.canonical(),src,*movementTarget);
@@ -234,7 +238,7 @@ bool Terminal::executeAction(const string& actor,string line){
                 retainRight=true;
             }
             else if(extensions&&extensions->handles(c)){
-                ExtensionResult result=extensions->execute(game,actor,command);
+                ExtensionResult result=extensions->execute(game,actor,baseCommand);
                 if(result.status==ExtensionStatus::CommandError)throw CommandError(result.message);
                 if(result.status==ExtensionStatus::RuleError)throw RuleError(result.message);
                 retainRight=result.status==ExtensionStatus::AppliedRetainActionRight;
@@ -257,7 +261,7 @@ bool Terminal::executeAction(const string& actor,string line){
             }
             if(command.deliberate&&!newViolation){
                 game=before;
-                cout<<"REJECTED: cheat/~ may mark only an operation that is illegal under the current rules. Action right retained.\n";
+                cout<<"REJECTED: cheat/~/teleport cannot manufacture illegality; the same unmarked operation is legal in the current state. Action right retained.\n";
                 lastActionOutcome="rejected_marked_legal";
                 lastActionDetail="Deliberate marker was attached to an otherwise legal action.";
                 return false;

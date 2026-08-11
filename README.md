@@ -1,6 +1,6 @@
-# Our Town C++ Terminal v2.2
+# Our Town C++ Terminal v2.3
 
-C++17 rules engine and interpreter for **Our Town Language (OTL) 1.2**. No third-party dependency is required.
+C++17 rules engine and interpreter for **Our Town Language (OTL) 1.3**. No third-party dependency is required.
 
 ## Build and verify
 
@@ -22,7 +22,7 @@ The canonical build compiles `OurTown::Core` (platform-neutral rules/scenario/au
 Installed consumers can use stable exported targets:
 
 ```cmake
-find_package(OurTown 2.2 REQUIRED)
+find_package(OurTown 2.3 REQUIRED)
 target_link_libraries(my_frontend PRIVATE OurTown::Core) # or OurTown::Cli
 ```
 
@@ -85,7 +85,23 @@ teleport B.in
 ~>B.in
 ```
 
-Marked syntax derives `deliberate`, but is rejected when the underlying movement is actually legal. `a/d` cannot be supplied to movement or Report.
+Marked syntax derives `deliberate`, but only after the engine proves that the identical unmarked action is currently illegal. If the base action is legal, the marked transaction is fully rolled back and the action right is retained. This invariant also applies to non-movement forms such as `cheat open A` and `cheat get knife`. `a/d` cannot be supplied to movement or Report.
+
+## Tower floor 1 and relative movement
+
+Tower floor 1 has two distinct positions:
+
+```text
+t1.in  | tower.1.in   # interior; t1 and tower.1 default here
+t1.out | tower.1.out  # exterior ground position
+```
+
+- Ground movement reaches `t1.out`; entering is `t1.out -> t1.in`.
+- Only `t1.in` connects upward to `t2`.
+- `t2 -> t1.out` is a one-way no-damage jump.
+- `t2 -> t1.in` is the ordinary one-floor descent.
+
+Actor-relative movement is available through `up`, `down`, `in`, and `out`. For example, `up` maps `X.in -> X.roof`, `t1.in -> t2`, and `t2 -> t3`; `down` reverses those vertical links. `in/out` cross a house entrance or the `t1.out <-> t1.in` boundary. A relative word with no destination from the actor's current position is a well-formed illegal action and follows the normal violation/Report transaction.
 
 The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
 
@@ -236,7 +252,7 @@ language | symbols | defaults | help | quit
 
 See `LANGUAGE.md` for the normative type system, grammar, normalization, defaults, and CALLBACK flow. See `RULES.md` for game semantics.
 
-## Explicitly inactive in Core v2.2
+## Explicitly inactive in Core v2.3
 
 - Church prayer/random-effect table (`church` remains an ordinary location)
 - Identity/role victory

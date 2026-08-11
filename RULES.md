@@ -1,4 +1,4 @@
-# Our Town — Core Rules v2.2
+# Our Town — Core Rules v2.3
 
 This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
 
@@ -14,15 +14,18 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 ## 2. Map and movement
 
 - Every player has a house with `inside` (height 1), `roof` (height 2), and an outside-door position.
-- The central tower has floors 1, 2, and 3. `arena` and `church` are ordinary open ground locations.
+- The central tower has `tower.1.inside`, `tower.1.outside`, floors 2 and 3. `t1`/`tower.1` mean the inside node. `arena` and `church` are ordinary open ground locations.
 - Reachable ground-level locations may be crossed in one action when intervening house doors permit passage.
 - A closed/locked destination door intercepts an ordinary attempt to enter that house at its outside position.
-- Adjacent tower floors are one action apart.
+- Ground movement reaches `tower.1.outside`; `tower.1.outside <-> tower.1.inside` is the tower entrance.
+- Only `tower.1.inside` connects upward to tower 2. Tower floors 2 and 3 remain adjacent.
+- `tower.2 -> tower.1.outside` is a one-way no-damage jump. Its reverse is illegal.
 - `X.inside <-> X.roof` is a bidirectional one-action ladder.
 - `X.roof -> X.outside` is a one-way no-damage jump.
 - `tower.3 -> X.roof` is a one-way jump. A roof cannot reverse-jump to tower 3.
-- `tower.3 -> tower.1` is a direct one-action jump for `-1 HP`.
+- `tower.3 -> tower.1.inside` is a direct one-action jump for `-1 HP`.
 - Tower 3 has height 3; house roofs have height 2.
+- `up`, `down`, `in`, and `out` resolve from the actor's current location. `up/down` traverse one vertical link; `in/out` cross a house entrance or the tower-floor-1 entrance. Tower-2 `down` uses the ordinary stair to `tower.1.inside`; the outside jump must target `tower.1.outside` explicitly.
 
 ### Residential-ownership invariant
 
@@ -37,7 +40,7 @@ Intent is derived exclusively from surface syntax.
 - Prefixing an included action with `cheat` derives `deliberate`; movement additionally accepts `teleport`, `~~>`, and `~>`.
 - Winner statements, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are not violation-tolerant.
 - Unknown syntax, bad identifiers/parameters, and disabled-default omissions remain errors, restore state, and retain the action right.
-- A `cheat` marker on an otherwise legal action is rejected atomically and retains the action right.
+- A `cheat` marker never makes an action illegal. The engine classifies the identical unmarked action; if that base action is legal, the entire marked transaction is rejected atomically and the action right is retained.
 - Ordinary movement forms include `move`, `go`, bare locations, `>`, and `->`.
 - If an ordinary requested transition is legal, it executes normally.
 - If an ordinary requested transition is illegal, its location effect is provisionally applied and tagged `accidental`.
@@ -255,4 +258,4 @@ Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, de
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.2.
+- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.3.
