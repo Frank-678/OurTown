@@ -1,31 +1,42 @@
-# Example live session. Lines beginning with # are documentation only;
-# paste the non-comment lines interactively.
+# OTL/1.0 compact live-session examples.
+# Lines beginning with # are documentation; paste only the other lines.
 
-win A
-refuse
-open A
-
-win B -> open B
-win A -> move B.in
-
-# Full / short / symbolic forms can be mixed:
-grant A
-get gun
-
+# In a two-player match, either player may contribute compatibility steps:
 A
-+#bullet
-
+knife?
+B
+rush?
 A
-+#bullet
+pants?
+B
+finish?
 
+# In a 3+ player Standard match:
 A
-ap bullet[1] bullet[2]
+open
+B
+door B open
+A
+B.in
+A
+>B.roof
+A
+＋knife
+A
+knife！
 
+# Default-heavy gun chain:
 A
-load gun ap
-
++gun
 A
-aim gun B.in via door
-
++bullet
 A
-fire gun ap
++bullet
+A
+combine
+A
+load
+A
+aim|gun|C.in|door
+A
+gun!

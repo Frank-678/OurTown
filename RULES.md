@@ -1,6 +1,6 @@
-# Our Town — Canonical Recovered Rules Used by the C++ Engine
+# Our Town — Core Rules v2.0
 
-This file separates **recovered executable rules** from **historically unresolved material**. Missing historical rules are not silently invented.
+This file defines the executable **Core profile**. Church prayer, identity victory, and the alternate load/defend/fire Report protocol are explicitly outside this profile; their absence is a profile decision, not a runtime defect.
 
 ## 1. Map and movement
 
@@ -143,7 +143,9 @@ If another player wins the next contest, or the owner wins but chooses another a
 
 ## 10. HP and death
 
-- Starting HP is configurable.
+- Starting HP belongs to each player and is configured independently.
+- A match-level HP value, when supplied, is only the default for players whose personal HP is omitted.
+- Current HP and initial HP are distinct fields; cultivation may raise current HP above initial HP.
 - `HP <= 0` is natural death.
 - Ordinary play has no respawn.
 
@@ -156,7 +158,7 @@ If another player wins the next contest, or the owner wins but chooses another a
 - False Report is legal risk-taking: reporter `-0.5 HP`; it is not itself a violation.
 - All confirmed violation classes count toward the same `V`.
 - Third confirmed violation causes immediate personal disqualification/loss without point-kill.
-- Historical inventory disposition after disciplinary disqualification is unresolved; the engine preserves inventory instead of inventing a natural-death drop.
+- Disciplinary disqualification is not natural death: carried items remain attached to the public disqualified-player record and are not dropped. Because stealing requires a living target, those items are no longer obtainable in Core play.
 
 ### Default point-kill adjudication
 
@@ -203,15 +205,14 @@ On any won compatibility hand, the winner may refuse further compatibility. Refu
 - does **not** consume that won action right;
 - allows the same winner to use that right immediately for the first Standard action.
 
-Historically unresolved: exact semantics when control changes to the other player but both players still attempt to cooperate with the classic sequence. The engine rejects this edge instead of inventing it.
+Compatibility progress belongs to the joint sequence rather than to one controller. If the next ordinary contest is won by the other player, that player may contribute the next expected compatibility step. A wrong or repeated step is rejected; controller change alone neither resets nor blocks the sequence.
 
-## 14. Modes and unrecovered historical material
+## 14. Core-profile boundary
 
-Historical modes are known to have included 1v1v1, 2v2, 3v3, asymmetric several-vs-one/two, alliance/Boss play, and identities inspired by Lord/Traitor/Rebel/Loyalist.
+The runtime supports 1v1, 1v1v1, 2v2, 3v3, asymmetric fixed teams, and arbitrary N-player/K-team play through the same team-elimination rule.
 
-The C++ runtime can directly represent ordinary fixed-team variants through arbitrary N-player/K-team setup. Exact special/conditional victory conditions that have not been reconstructed are not fabricated.
+The following optional expansions are deliberately not defined or executable in Core v2.0:
 
-Also known but unrecovered:
-
-- alternate pre-selected Report protocol using a `load / defend / fire` hand game;
-- Church expansion prayer/random-effect table.
+- Church prayer/random-effect table. `church` remains an ordinary ground-level location.
+- Identity/role-specific victory conditions. Players have only public fixed-team membership.
+- Alternate pre-selected Report protocol using `load / defend / fire`. Core Report uses Point/RPS only.

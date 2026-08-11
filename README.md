@@ -1,356 +1,219 @@
-# Our Town — C++ Terminal Edition v1.0
+# Our Town — C++ Terminal v2.0
 
-A single-file C++20 terminal implementation of **Our Town**.
+This package contains a C++20 rules engine and an interactive interpreter for **Our Town Language (OTL) 1.0**. The engine is strict and transactional; the language accepts canonical English, abbreviations, object-first forms, contextual defaults, and compact symbols, then normalizes all of them to one canonical action.
 
-The design goal is to keep the rule engine strict while making the terminal permissive: the same action can usually be written in full English, an abbreviation, or a compact symbolic form.
-
-## Build
-
-No third-party libraries are required.
+## Build and test
 
 ```bash
 g++ -std=c++20 -O2 -Wall -Wextra -pedantic our_town.cpp -o our_town
-```
-
-Or:
-
-```bash
-make
-```
-
-Run the built-in rule tests:
-
-```bash
 ./our_town --self-test
 ```
 
-## Start a game
+No third-party library is required.
 
-Interactive setup:
+## Start a match
+
+Interactive setup asks for N players, K teams, a fallback HP, then each player's name, team, and personal HP.
 
 ```bash
 ./our_town
 ```
 
-Quick setup:
+Quick setup supports independent HP values:
 
 ```bash
-./our_town --players 'A:red,B:red,C:blue,D:blue,E:green,F:green' --hp 4
+./our_town --players 'A:red:4,B:red:5,C:blue:6,D:blue:3.5'
 ```
 
-The runtime supports arbitrary **N players / K teams**. Standard victory is team elimination: when only one team still has living, non-disqualified players, that team wins.
+If a player's HP is omitted, `--hp` supplies that player's default independently:
 
-A two-player game begins in the recovered classic 1v1 compatibility phase. A winner may enter `refuse` to switch to Standard play without spending that won action right.
+```bash
+./our_town --players 'A:red:5,B:blue,C:green' --hp 4
+```
 
-## Action-right input
+This means A starts at 5, while B and C each start at 4. HP is never a single shared match field.
 
-The physical table decides the winner of each ordinary Rock-Paper-Scissors contest. The terminal records the result.
+## Language declaration
 
-These are equivalent:
+At startup the interpreter declares its active language and rule profile:
+
+```text
+language OTL version 1.0;
+profile core;
+report point;
+victory team-elimination;
+church ordinary-location;
+identity off;
+ldf-report off;
+```
+
+The normalization pipeline is:
+
+```text
+Unicode punctuation
+  -> lexical fields
+  -> aliases and object order
+  -> contextual defaults
+  -> canonical action
+  -> transactional rule execution
+```
+
+See `LANGUAGE.md` for the normative grammar, types, operators, defaults, and ambiguity rules. See `RULES.md` for game semantics.
+
+## Action rights
+
+Equivalent winner statements:
 
 ```text
 A
+@A
 win A
 grant A
->> A
-@A
+>>A
 ```
 
-You can also combine the winner and action:
+Winner and action may share one line:
 
 ```text
-win A -> open A
-A -> move B.in
+A -> B.in
+win A -> move B.in
 ```
 
-A legal ordinary action consumes the action right. A rejected action is transactionally rolled back and does not consume it.
+A successful ordinary action consumes the right. A parse or rule error restores the complete previous state and keeps the action right.
 
-## Command style
+## Compact examples
 
-### Movement
+### Compatibility
 
-Equivalent examples:
+```text
+knife?
+rush?
+pants?
+finish?
+```
+
+The four steps form a joint sequence. Either 1v1 player may contribute the next expected step after winning the next ordinary contest. `~`, `~compat`, or `refuse` switches to Standard play and retains that same action right.
+
+### Movement and houses
 
 ```text
 move B.in
-mv B.in
-go B.in
--> B.in
+mv to B.in
+B.in move
+B.in
 >B/in
-```
 
-Locations accept multiple forms:
-
-```text
-A.in       A:inside      ^A/in
-A.out      A:outside     ^A/out
-A.roof     A:roof        ^A/roof
-tower.1    tower:1       t1
-arena
-church
-```
-
-Canonical vertical routes:
-
-- `X.in <-> X.roof`: bidirectional ladder; one action each way.
-- `X.roof -> X.out`: one-way downward jump; one action, no HP loss.
-- `tower.3 -> X.roof`: one-way downward jump; one action.
-- Every player may use these routes at every house; house ownership imposes no ordinary movement restriction.
-- Close-the-Door-and-Beat-the-Dog is the sole ownership-sensitive mechanic: its initiator must own the house and be the inside party. All other house interactions use the same rules for owners and non-owners.
-
-### Doors
-
-```text
 open B
- o B
- door B open
+door B open
+B door open
+B open door
+open                 # adjacent house is inferred
 
-close B
- c B
- door B close
-
-lock B
- l B
- door B lock
+B.roof               # from B.in: bidirectional ladder
+B.out                 # from B.roof: one-way downward jump
 ```
 
-Special jump:
+Every player may use every house's ladder, roof, door, and window rules. Close-the-Door-and-Beat-the-Dog is the only ownership-sensitive rule.
+
+### Items and defaults
 
 ```text
-jump31
-j31
-jump
-```
-
-Close-the-Door-and-Beat-the-Dog reaction:
-
-```text
-dog
-ctdbd
-!!door
-```
-
-### Acquire / inventory
-
-```text
-get knife       +knife       +#knife
-get gun         +gun         +#gun
-get bullet      +bullet      +#bullet
-
-convert #12     toggle #12   ~#12
-combine #7 #8   ap #7 #8
-load #3 #9      ld #3 #9
-
-drop #3 #8
--#3 -#8
-
-drop all
--#*
-
+get                  # get knife
++gun
++bullet
+convert              # first carried knife
+~#12
+combine              # first two ordinary bullets
+load                 # first gun with capacity + first bullet
+drop                 # all carried items
+-#3|-#8
 pickup
-pick
-+&*
-
-steal B #12
-take B #12
++*
+steal B              # B's first carried item
 +@B/#12
 ```
 
-Item selectors may use exact IDs or typed selectors:
+Selectors:
 
 ```text
-#12
-gun
-gun[2]
-knife
-knife/n
-knife/f
-bullet
-ap
-wand
+#12  gun  gun[2]  knife  knife/n  knife/f  bullet  ap  wand
 ```
 
-### Combat / control
+Typed selectors choose the oldest/lowest-ID matching carried item unless an ordinal is supplied.
+
+### Combat, Aim, and fire
 
 ```text
-knife #12       stab #12
-self #12        selfhit #12
-suplex          sx          !*
-pull B          drag B      \@B
-wake            w           ~s
+knife                # first normal knife
+knife!
+self
+suplex
+!*
+pull                 # only when exactly one eligible target exists
+<@B
+wake
+~s
+
+aim B.out            # first gun, otherwise first flying knife
+aim gun B.in via door
+aim|gun|B.in|window
+aimdoor B            # first gun
+aimwindow gun B
+fire                 # currently aimed weapon; first loaded gun round
+!
+gun!
+#12!
+!#12 ap
 ```
 
-### Aim / fire
+### Report
 
 ```text
-aim #3 B.in
-aim #3 B.in door
-aim #3 B.in via door
-aim #3 B.in window
-aim #3 B.in via window
-
-aimdoor #3 B
-ad #3 B
-
-aimwindow #3 B
-aw #3 B
-
-fire #3 normal
-fire #3 ap
-shoot #3 ap
-!#3 ap
-
-fire #8
-throw #8
-!#8
-```
-
-`fire` with a gun may omit the ammunition type; the first loaded round is used. Explicit ammunition selection remains available when a gun contains mixed normal/AP ammunition.
-
-### Cultivation
-
-First cultivation must choose the created knife's initial state:
-
-```text
-cultivate flying
-cult f
-wand f
-```
-
-Later cultivation:
-
-```text
-cultivate
-cult
-wand
-```
-
-### Strategic violation / Report
-
-The reconstructed executable strategic violation is arbitrary illegal **self-position teleport**:
-
-```text
-cheat move tower.3 deliberate
 teleport tower.3 d
-~> tower.3 d
-```
+~>tower.3 d
 
-It is applied provisionally and opens the immediate Report window.
-
-Equivalent Report forms:
-
-```text
 report A on B deliberate
 rep A B d
 @A!@B:d
-```
 
-Point-kill rounds use the reporter's throw first and the accused's throw second:
-
-```text
 point rock scissors
 rps r s
 (r:s)
+(r|s)
 ```
 
-Report does not require or consume an ordinary action right. If nobody Reports before the next ordinary contest begins, the engine performs the recovered D-class/ex-officio correction automatically.
+Report is immediate and consumes no ordinary action right. Core v2.0 uses Point/RPS only.
 
-### 1v1 compatibility
+## Symbol policy
 
-The recovered sequence is:
+ASCII and full-width forms are equivalent, including:
 
 ```text
-cs knife
-cs rush
-cs pants
-cs finish
+! ！   ? ？   ~ ～   | ｜   , ，   : ：   ( （   ) ）
+# ＃   + ＋   - －   > ＞   < ＜   @ ＠   . ．   / ／
 ```
 
-Full forms are also accepted:
+Examples such as `knife？`, `＞B．roof`, and `＋knife` therefore work directly.
+
+## Free shell statements
 
 ```text
-compat small-knife
-compat rush-home
-compat pants
-compat finish
+state | status | :state
+me | items
+map | locations
+log [N] | :log [N]
+language | grammar | symbols | defaults | rules
+undo | :undo
+help | ?
+quit | exit
 ```
 
-Refuse compatibility:
+## Core-profile boundary
 
-```text
-refuse
-compat off
-```
+These are intentionally not part of this version:
 
-Refusal clears classic progress, enters Standard play, and retains the same won action right.
+- Church prayer/random-effect table; `church` remains a normal map location.
+- Identity/role-specific victory rules; fixed teams use team elimination.
+- The alternate `load/defend/fire` Report protocol.
 
-## Free terminal commands
-
-```text
-state       status       :state
-me          items
-map         locations
-log 20      :log 20
-undo        :undo
-help        ?
-quit        exit
-```
-
-All game information is public: positions, HP, S/M/V, inventories, loaded rounds, ground items, Aim states, and door/window states.
-
-## Implemented rule groups
-
-The C++ engine includes the recovered executable rules for:
-
-- N-player / K-team public-state play.
-- Ground movement, houses, roofs, tower floors, tower-to-roof movement, roof descent, and tower 3 -> tower 1 HP-cost jump.
-- Destination-door interception: a reachable ground attempt to enter through a closed/locked destination door stops at that house's outside position.
-- Door open/close/lock/unlock behavior and permanent destruction.
-- Window destruction and the rule that windows never become human passages.
-- Gun / flying-knife remote geometry and indoor remote prohibition.
-- Instantaneous door-route and window-route N-point penetration semantics.
-- Persistent Aim and the Aim -> Load -> Fire compatible chain.
-- Normal/flying knife conversion, consecutive-own-action forced flying knife, thrown-knife landing, and explicit self-attack.
-- Two-round gun chamber, mixed ammunition, no unloading, AP synthesis, direct structure destruction, and AP penetration destruction.
-- Public inventory, steal-one, drop-many, natural-death drop-all, and ground pickup-all.
-- Raw-only suplex, pull-down, S/M stun mechanics, wake-only action rights while stunned, and M=0 future-stun immunity.
-- Wand and cultivation persistence, first-cultivation knife choice, and third-cultivation +1 HP.
-- Close-the-Door-and-Beat-the-Dog reaction and its one-contest expiration window.
-- Natural death and no ordinary respawn.
-- Immediate Report, false-Report -0.5 HP, D-class ex-officio correction, point-kill adjudication, accidental vs deliberate penalties, C-class special preservation, shared V count, and third-violation disqualification.
-- Classic 1v1 compatibility sequence and same-action-right refusal.
-
-## Historical rules that are still unrecovered
-
-The program does **not fabricate** mechanics whose historical definition is still missing. The following are recognized as known historical material but remain non-executable until their exact rules are recovered:
-
-- Church prayer/random-effect table.
-- Conditional victory conditions for Lord/Traitor/Rebel/Loyalist-inspired identity mode.
-- Exact special victory conditions for every historical alliance/Boss variant beyond ordinary team elimination.
-- Alternate pre-selected Report protocol using the `load / defend / fire` hand game.
-- The 1v1 edge case where control changes but both players still attempt to cooperate with the classic sequence.
-- Inventory disposition after disciplinary disqualification; inventory is therefore preserved instead of being treated as a natural-death drop.
-
-The `pray` command intentionally returns an explanatory rule error rather than inventing a Church effect.
-
-## Self-tests
-
-`--self-test` currently checks 17 rule groups, including:
-
-- house-to-house sprint,
-- closed-door interception,
-- bidirectional house ladders and ownership-independent one-way roof jumps,
-- tower 3 vs roof flying-knife height,
-- mixed gun chamber and AP breach,
-- Aim persistence/cancellation,
-- forced flying second knife,
-- Raw/stun mechanics,
-- Close-the-Door-and-Beat-the-Dog,
-- Report rollback,
-- C-class preservation,
-- D-class correction,
-- third-violation disqualification,
-- false Report,
-- cultivation,
-- compatibility refusal,
-- compatibility finish.
+They are excluded by definition rather than listed as broken runtime features.

@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -41,6 +42,26 @@ static string trim(const string& s) {
     if (a == string::npos) return "";
     size_t b = s.find_last_not_of(" \t\r\n");
     return s.substr(a, b-a+1);
+}
+
+static void replaceAll(string& s,const string& from,const string& to) {
+    if(from.empty())return;
+    size_t pos=0;
+    while((pos=s.find(from,pos))!=string::npos){s.replace(pos,from.size(),to);pos+=to.size();}
+}
+
+static string canonicalPunctuation(string s) {
+    for(const auto& [from,to]:vector<pair<string,string>>{
+        {"！","!"},{"？","?"},{"～","~"},{"｜","|"},{"，",","},
+        {"：",":"},{"（","("},{"）",")"},{"＃","#"},{"＋","+"},
+        {"－","-"},{"＞",">"},{"＜","<"},{"＠","@"},{"．","."},{"／","/"}
+    }) replaceAll(s,from,to);
+    return s;
+}
+
+static string fieldSeparated(string s) {
+    for(char& c:s) if(c=='|'||c==',') c=' ';
+    return s;
 }
 
 static vector<string> split_ws(const string& line) {
@@ -121,6 +142,7 @@ struct Player {
     string name;
     string team;
     double hp=4;
+    double initialHp=4;
     string location;
     int stun=0;
     int stunCap=3;
@@ -168,7 +190,17 @@ struct ReportCase {
 
 struct CompatState {
     int step=0; // 0 small-knife, 1 rush-home, 2 pants, 3 finish
-    string controller;
+    string lastContributor;
+};
+
+struct ActionCommand {
+    string verb;
+    vector<string> args;
+    string canonical() const {
+        string out=verb;
+        for(const auto& arg:args) out += " " + arg;
+        return out;
+    }
 };
 
 class Game {
@@ -188,20 +220,23 @@ public:
     ReportCase reportCase;
 
     Game() = default;
-    Game(const vector<pair<string,string>>& roster, double hp=4) {
-        for (auto& [name,team]:roster) addHouse(name);
+    static vector<tuple<string,string,double>> uniformRoster(const vector<pair<string,string>>& roster,double hp){vector<tuple<string,string,double>> out;for(const auto& [name,team]:roster)out.push_back({name,team,hp});return out;}
+    Game(const vector<tuple<string,string,double>>& roster) {
+        for (auto& [name,team,hp]:roster) addHouse(name);
         addTower();
         for (string k: {"arena","church"}) {
             locations[k] = Location{k,LocKind::Open,1,"",0,k};
             ground[k] = {};
         }
-        for (auto& [name,team]:roster) {
-            Player p; p.name=name; p.team=team; p.hp=hp; p.location=inside(name);
+        for (auto& [name,team,hp]:roster) {
+            if(hp<=0)throw RuleError("Every player's initial HP must be positive.");
+            Player p; p.name=name; p.team=team; p.hp=hp; p.initialHp=hp; p.location=inside(name);
             players[name]=p;
         }
         ground[tower(3)].push_back(makeItem(ItemKind::Wand));
         if (roster.size()==2) phase=Phase::Compatibility;
     }
+    Game(const vector<pair<string,string>>& roster,double hp=4):Game(uniformRoster(roster,hp)){}
 
     static string inside(const string& h){return h+":inside";}
     static string roof(const string& h){return h+":roof";}
@@ -265,7 +300,7 @@ public:
     void disqualifyIfThird(Player& q) {
         if(q.violations>=3 && q.alive) {
             q.alive=false; q.disqualified=true; q.aim.reset();
-            log.push_back(q.name+" reached V=3 and is immediately disqualified. Inventory is preserved because historical disciplinary-drop semantics are unresolved.");
+            log.push_back(q.name+" reached V=3 and is immediately disqualified. Inventory remains attached to the disqualified public player record and is not dropped.");
         }
     }
 
@@ -454,7 +489,10 @@ public:
         requireAlive(r);
         if(!players.count(accused)) throw RuleError("Unknown accused player.");
         if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(reporter,accused);return;}
-        Intent in=claimed.value_or(pendingViolation.intent);reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};pendingViolation={};log.push_back(reporter+" Reports "+accused+". Point-kill adjudication begins (intent="+intentName(in)+").");
+        Intent in=claimed.value_or(pendingViolation.intent);
+        reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};
+        pendingViolation={};
+        log.push_back(reporter+" Reports "+accused+". Point/RPS adjudication begins (intent="+intentName(in)+").");
     }
 
     static int rps(Throw a,Throw b){if(a==b)return 0;if((a==Throw::Rock&&b==Throw::Scissors)||(a==Throw::Paper&&b==Throw::Rock)||(a==Throw::Scissors&&b==Throw::Paper))return 1;return -1;}
@@ -464,10 +502,15 @@ public:
         else {addViolation(acc);if(rep.alive){rep.hp-=0.5;log.push_back("Accused wins C-class adjudication: accused gets no violation HP penalty; reporter loses 0.5 HP.");checkDeath(rep);}if(c.violation.canPreserveIfAccusedWins){log.push_back("Confirmed preservable C-class special case: illegal self-position teleport remains in effect.");}else rollbackPendingEffect(c.violation);}
     }
 
-    void pointRound(Throw reporterThrow,Throw accusedThrow){if(!reportCase.active)throw RuleError("No active Report adjudication.");auto& c=reportCase;int res=rps(reporterThrow,accusedThrow);c.rounds++;log.push_back("Point-kill round "+to_string(c.rounds)+": reporter="+throwName(reporterThrow)+", accused="+throwName(accusedThrow)+".");
+    void adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture){auto& c=reportCase;c.rounds++;log.push_back("point round "+to_string(c.rounds)+": reporter="+reporterGesture+", accused="+accusedGesture+".");
         if(res>0){c.reporterWins++;resolveReport(true);return;}if(res<0)c.accusedWins++;
         if(c.deathMode){if(res<0)resolveReport(false);return;}
-        if(c.rounds>=3){if(c.accusedWins>0){resolveReport(false);return;}c.deathMode=true;log.push_back("First three point-kill rounds were ties. Death mode: continue until the first non-tie.");}
+        if(c.rounds>=3){if(c.accusedWins>0){resolveReport(false);return;}c.deathMode=true;log.push_back("First three adjudication rounds were ties. Death mode: continue until the first non-tie.");}
+    }
+
+    void pointRound(Throw reporterThrow,Throw accusedThrow){
+        if(!reportCase.active)throw RuleError("No active Report adjudication.");
+        adjudicationRound(rps(reporterThrow,accusedThrow),throwName(reporterThrow),throwName(accusedThrow));
     }
 
     string compatExpected() const { static vector<string> s={"small-knife","rush-home","pants","finish"};return s.at(compat.step); }
@@ -479,9 +522,9 @@ public:
         if(t=="knife"||t=="smallknife"||t=="small-knife") t="small-knife";
         if(t=="rush"||t=="rushhome"||t=="rush-home") t="rush-home";
         if(t!=compatExpected()) throw RuleError("Expected compatibility step: "+compatExpected()+".");
-        if(!compat.controller.empty()&&compat.controller!=actor)
-            throw RuleError("Historical control-change/cooperation semantics are unresolved; continuation by a different controller is rejected.");
-        compat.controller=actor;
+        // Compatibility is a jointly maintained sequence. A change in the
+        // ordinary-contest winner does not reset or block cooperative progress.
+        compat.lastContributor=actor;
         log.push_back(actor+" completes compatibility step ["+t+"].");
         if(t=="finish"){
             for(auto& [n,o]:players){
@@ -505,7 +548,7 @@ public:
 
     string publicState() const {
         ostringstream o;o<<"\n=== OUR TOWN | turn "<<turn<<" | phase "<<(phase==Phase::Compatibility?"compatibility":"standard")<<" ===\n";
-        for(auto& [n,q]:players){o<<left<<setw(10)<<n<<" team="<<setw(10)<<q.team<<" "<<(q.alive?"ALIVE":q.disqualified?"DQ":"DEAD")<<" HP="<<q.hp<<" loc="<<q.location<<" S="<<q.stun<<" M="<<q.stunCap<<" V="<<q.violations<<" Raw="<<(q.raw()?"yes":"no")<<" cult="<<q.cultivationCount<<" Aim="<<aimText(q)<<" inv=[";for(size_t i=0;i<q.inventory.size();++i){if(i)o<<", ";o<<q.inventory[i].label();}o<<"]\n";}
+        for(auto& [n,q]:players){o<<left<<setw(10)<<n<<" team="<<setw(10)<<q.team<<" "<<(q.alive?"ALIVE":q.disqualified?"DQ":"DEAD")<<" HP="<<q.hp<<"/"<<q.initialHp<<" loc="<<q.location<<" S="<<q.stun<<" M="<<q.stunCap<<" V="<<q.violations<<" Raw="<<(q.raw()?"yes":"no")<<" cult="<<q.cultivationCount<<" Aim="<<aimText(q)<<" inv=[";for(size_t i=0;i<q.inventory.size();++i){if(i)o<<", ";o<<q.inventory[i].label();}o<<"]\n";}
         o<<"-- structures --\n";for(auto& [h,d]:doors)o<<h<<": door="<<doorName(d)<<" window="<<windowName(windows.at(h))<<"\n";
         o<<"-- ground items --\n";bool any=false;for(auto& [k,v]:ground)if(!v.empty()){any=true;o<<k<<": [";for(size_t i=0;i<v.size();++i){if(i)o<<", ";o<<v[i].label();}o<<"]\n";}if(!any)o<<"none\n";
         if(dogWindow.active)o<<"dog-window: owner="<<dogWindow.owner<<" intruder="<<dogWindow.intruder<<" house="<<dogWindow.house<<"\n";
@@ -524,7 +567,7 @@ class Terminal {
 public:
     explicit Terminal(Game g):game(std::move(g)){}
 
-    static bool isMeta(const string& c){string x=lower(c);return x=="help"||x=="?"||x==":help"||x=="state"||x=="status"||x==":state"||x=="map"||x=="locations"||x=="log"||x==":log"||x=="items"||x=="me"||x=="undo"||x==":undo"||x=="quit"||x=="exit"||x==":quit";}
+    static bool isMeta(const string& c){string x=lower(c);return x=="help"||x=="?"||x==":help"||x=="state"||x=="status"||x==":state"||x=="map"||x=="locations"||x=="log"||x==":log"||x=="items"||x=="me"||x=="undo"||x==":undo"||x=="language"||x=="lang"||x=="syntax"||x=="grammar"||x=="symbols"||x=="defaults"||x=="rules"||x=="quit"||x=="exit"||x==":quit";}
 
     string resolvePlayer(string t) const {
         t=trim(t);
@@ -576,85 +619,196 @@ public:
         int seen=0;for(auto& x:p.inventory){if(kind&&x.kind!=*kind)continue;if(km&&(x.kind!=ItemKind::Knife||x.knifeMode!=*km))continue;if(at&&(x.kind!=ItemKind::Bullet||x.ammoType!=*at))continue;if(++seen==ordinal)return x.id;}throw RuleError("No carried item matches selector.");
     }
 
+    string adjacentHouse(const string& actor) const {
+        const auto& l=game.loc(game.p(actor).location);
+        if((l.kind==LocKind::HouseInside||l.kind==LocKind::HouseOutside)&&!l.house.empty())return l.house;
+        throw RuleError("No house default is available here; name the house explicitly.");
+    }
+
+    int defaultAimedWeapon(const string& actor) const {
+        const Player& q=game.p(actor);
+        if(!q.aim)throw RuleError("No aimed weapon is available as the default.");
+        return q.aim->weaponId;
+    }
+
+    vector<int> firstItems(const string& actor,ItemKind kind,int count,optional<KnifeMode> km=nullopt,optional<AmmoType> at=nullopt) const {
+        vector<int> out;
+        for(const auto& x:game.p(actor).inventory){
+            if(x.kind!=kind)continue;
+            if(km&&(x.kind!=ItemKind::Knife||x.knifeMode!=*km))continue;
+            if(at&&(x.kind!=ItemKind::Bullet||x.ammoType!=*at))continue;
+            out.push_back(x.id);if((int)out.size()==count)break;
+        }
+        if((int)out.size()!=count)throw RuleError("Not enough matching carried items for the contextual default.");
+        return out;
+    }
+
+    string defaultPullTarget(const string& actor) const {
+        const Player& q=game.p(actor);const auto& lo=game.loc(q.location);vector<string> candidates;
+        for(const auto& [n,t]:game.players)if(n!=actor&&t.alive){const auto& up=game.loc(t.location);if(up.z==lo.z+1&&up.projection==lo.projection)candidates.push_back(n);}
+        if(candidates.size()!=1)throw RuleError("Pull target default requires exactly one eligible player; name the target.");
+        return candidates.front();
+    }
+
+    static bool isCompatWord(const string& t){string x=lower(t);return x=="knife"||x=="smallknife"||x=="small-knife"||x=="rush"||x=="rushhome"||x=="rush-home"||x=="pants"||x=="finish";}
+    static string compatWord(string t){t=lower(t);if(t=="knife"||t=="smallknife")return "small-knife";if(t=="rush"||t=="rushhome")return "rush-home";return t;}
+
+    ActionCommand normalizeAction(string line) const {
+        line=canonicalPunctuation(trim(line));
+        auto parts=split_ws(fieldSeparated(line));
+        if(parts.empty())throw RuleError("Empty action.");
+        string c=lower(parts[0]);
+
+        // Postfix ? is the compatibility-proposal operator.
+        if(parts.size()==1&&!c.empty()&&c.back()=='?'){
+            string base=c.substr(0,c.size()-1);
+            if(base=="compat"||base=="cs")base=game.compatExpected();
+            if(!isCompatWord(base))throw RuleError("Postfix ? proposes a compatibility step: knife? | rush? | pants? | finish?.");
+            return {"compat",{compatWord(base)}};
+        }
+        if((c=="?"||c=="propose")&&parts.size()==2&&isCompatWord(parts[1]))return {"compat",{compatWord(parts[1])}};
+
+        // Prefix/postfix ! executes an action. With an item it means fire; with
+        // a standard action word it means execute that action using defaults.
+        if(c=="!"){vector<string> a(parts.begin()+1,parts.end());return {"fire",a};}
+        if(parts.size()>=1&&!c.empty()&&c.back()=='!'){
+            string base=parts[0].substr(0,parts[0].size()-1),b=lower(base);
+            vector<string> tail(parts.begin()+1,parts.end());
+            if(b=="knife"||b=="stab")return {"knife",tail};
+            if(b=="self"||b=="suplex"||b=="dog"||b=="wake")return {b,tail};
+            tail.insert(tail.begin(),base);return {"fire",tail};
+        }
+
+        // Compact symbolic layer.
+        if(c.rfind("->",0)==0&&c.size()>2)return {"move",{parts[0].substr(2)}};
+        if(c.size()>1&&c[0]=='>'&&c[1]!='>')return {"move",{parts[0].substr(1)}};
+        if(c=="+&*"||c=="+*")return {"pickup",{}};
+        if(c.rfind("+@",0)==0)return {"symbolic-steal",{parts[0]}};
+        if(c[0]=='+'&&c.size()>1){string x=parts[0].substr(1);if(!x.empty()&&x[0]=='#')x=x.substr(1);return {"get",{x}};}
+        if(c.rfind("~#",0)==0)return {"convert",{parts[0].substr(2)}};
+        if(c=="~knife"||c=="knife~")return {"convert",{"knife"}};
+        if(c=="~s")return {"wake",{}};
+        if(c=="~"||c=="~compat"||c=="compat~")return {"refuse",{}};
+        if(c.rfind("~>",0)==0){vector<string> a;if(c.size()>2)a.push_back(parts[0].substr(2));for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"teleport",a};}
+        if(c=="-#*"||c=="-*")return {"drop",{"all"}};
+        if(c[0]=='-'&&c.size()>1)return {"symbolic-drop",parts};
+        if(c=="!*")return {"suplex",{}};
+        if(c=="!!door"||c=="door!!")return {"dog",{}};
+        if(c.rfind("!#",0)==0){vector<string> a={parts[0].substr(2)};for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"fire",a};}
+        if(c.rfind("\\@",0)==0||c.rfind("<@",0)==0)return {"pull",{parts[0].substr(2)}};
+
+        // A bare location is an implicit move.
+        if(parts.size()==1){try{return {"move",{resolveLocation(parts[0])}};}catch(const RuleError&){} }
+
+        // Property/direction variants: door B open | B door open | B open door.
+        if(c=="door"&&parts.size()==3)return {lower(parts[2]),{parts[1]}};
+        if(parts.size()==3&&lower(parts[1])=="door")return {lower(parts[2]),{parts[0]}};
+        if(parts.size()==3&&lower(parts[2])=="door"&&(lower(parts[1])=="open"||lower(parts[1])=="close"||lower(parts[1])=="lock"))return {lower(parts[1]),{parts[0]}};
+        if(parts.size()==2&&(lower(parts[1])=="open"||lower(parts[1])=="close"||lower(parts[1])=="lock"))return {lower(parts[1]),{parts[0]}};
+
+        // Object-first variants: B.in move | gun aim B.out | gun fire ap.
+        if(parts.size()>=2){
+            string op=lower(parts[1]);
+            if(op=="move"||op=="go")return {"move",{parts[0]}};
+            if(op=="aim"){vector<string> a={parts[0]};for(size_t i=2;i<parts.size();++i)a.push_back(parts[i]);return {"aim",a};}
+            if(op=="fire"||op=="shoot"){vector<string> a={parts[0]};for(size_t i=2;i<parts.size();++i)a.push_back(parts[i]);return {"fire",a};}
+            if(op=="convert"||op=="toggle")return {"convert",{parts[0]}};
+            if(op=="pull")return {"pull",{parts[0]}};
+        }
+
+        static const map<string,string> aliases={
+            {"mv","move"},{"go","move"},{"walk","move"},{"run","move"},{"j31","jump31"},{"jump","jump31"},
+            {"o","open"},{"c","close"},{"l","lock"},{"ctdbd","dog"},{"w","wake"},{"take-new","get"},
+            {"toggle","convert"},{"switch","convert"},{"ap","combine"},{"ld","load"},{"pick","pickup"},{"collect","pickup"},
+            {"take","steal"},{"cult","cultivate"},{"wand","cultivate"},{"stab","knife"},{"slash","knife"},{"selfhit","self"},
+            {"sx","suplex"},{"drag","pull"},{"a","aim"},{"ad","aimdoor"},{"aw","aimwindow"},{"shoot","fire"},{"cs","compat"}
+        };
+        if(auto it=aliases.find(c);it!=aliases.end())c=it->second;
+        vector<string> args(parts.begin()+1,parts.end());
+
+        // Natural-language filler words have no semantic weight.
+        if(c=="move"&&!args.empty()&&lower(args[0])=="to")args.erase(args.begin());
+        if(c=="aim"&&args.size()>=2&&lower(args[1])=="at")args.erase(args.begin()+1);
+        if(c=="fire"&&args.size()>=2&&lower(args[1])=="with")args.erase(args.begin()+1);
+        if(c=="compat"&&args.empty())args.push_back(game.compatExpected());
+        if(c=="compat"&&!args.empty())args[0]=compatWord(args[0]);
+        return {c,args};
+    }
+
     void printHelp() const {
         cout << R"HELP(
-=== OUR TOWN C++ | command aliases ===
-A won action right may be entered as:  A  | win A | grant A | >> A | @A
-A one-line turn is also legal:          win A -> move B.in
+=== Our Town Language OTL/1.0 ===
+Every accepted surface form is normalized to one canonical action before rules execute.
+ASCII and full-width ！ ？ ～ ｜ ， ： （ ） ＃ ＋ － ＞ ＜ ＠ are equivalent.
 
-Movement / structures
-  move B.in | mv B.in | go B.in | -> B.in | >B/in
-  jump31 | j31 | jump
-  open B | o B | door B open
-  close B | c B | door B close
-  lock B | l B | door B lock
-  dog | ctdbd | !!door          Close-the-Door-and-Beat-the-Dog reaction
+Action right
+  A | @A | win A | grant A | >>A
+  A -> move B.in | win A -> B.in
 
-Acquire / inventory
-  get knife | +knife | +#knife
-  get gun   | +gun   | +#gun
-  get bullet| +bullet| +#bullet
-  convert #12 | toggle #12 | ~#12
-  combine #7 #8 | ap #7 #8
-  load #3 #9 | ld #3 #9
-  drop #3 #8 | -#3 -#8
-  drop all | -#*
-  pickup | pick | +&*
-  steal B #12 | take B #12 | +@B/#12
+Core symbols
+  ?  compatibility proposal: knife? | rush? | pants? | finish?
+  !  execute/fire: knife! | gun! | #12! | ! | !#12
+  ~  reverse/refuse: ~knife | ~#12 | ~s | ~compat | ~
+  |  field separator: aim|gun|B.in|door
+  +  acquire/pick: +knife | +gun | +bullet | +* | +@B/#12
+  -  drop: -#12 | -knife | -*
+  >  move: >B.in | ->B.in
+  @/#/^  player / item / location sigils
 
-Combat / control
-  knife #12 | stab #12
-  self #12 | selfhit #12
-  suplex | sx | !*
-  pull B | drag B | \\@B
-  wake | w | ~s
+Movement and structures
+  move B.in | mv to B.in | B.in move | B.in | >B/in
+  open B | door B open | B door open | B open door
+  open | close | lock             (house defaults to actor's adjacent house)
+  jump31 | jump | j31
+  dog | ctdbd | !!door
 
-Aim / fire
-  aim #3 B.in                 (ordinary line of fire)
-  aim #3 B.in door            (or: via door)
-  aim #3 B.in window          (or: via window)
-  aimdoor #3 B | ad #3 B
-  aimwindow #3 B | aw #3 B
-  fire #3 ap | shoot #3 ap | !#3 ap
-  fire #8 | throw #8 | !#8   (flying knife)
-  Item selectors may be IDs or selectors: #12, gun, gun[2], knife/n, knife/f, bullet, ap, wand.
+Items
+  get [knife] | +knife            (omitted acquisition defaults to knife)
+  convert [knife] | ~knife | ~#12
+  combine [bullet bullet]          (omitted selectors use first two ordinary bullets)
+  load [gun] [bullet]              (omitted selectors use first compatible items)
+  drop [all|items...] | -* | -#3|-#8
+  pickup | +*
+  steal B [item] | +@B/#12         (omitted item uses target's first item)
+  selectors: #12 | gun | gun[2] | knife/n | knife/f | bullet | ap | wand
 
-Cultivation
-  cultivate flying | cult f | wand f
-  cultivate         | cult   | wand
+Combat and control
+  knife [normal-knife] | knife!
+  self [normal-knife]
+  suplex | !*
+  pull [player] | <@B              (omission requires one unique eligible target)
+  wake | ~s
 
-Strategic violation / Report
-  cheat move tower.3 deliberate
-  teleport tower.3 d
-  ~> tower.3 d
-  report A on B deliberate | rep A B d | @A!@B:d
-  point rock scissors       | rps r s   | (r:s)
-  Report is immediate and uses no ordinary action right.
-  No Report before the next ordinary contest => D-class/ex-officio rollback + V.
+Aim and fire
+  aim [weapon] B.in [via door|window]
+  aimdoor [gun] B | aimwindow [gun] B
+  fire [aimed-weapon] [normal|ap] | ! | gun! | #12!
+  throw [aimed-flying-knife]
 
-1v1 compatibility phase
-  compat small-knife | compat rush-home | compat pants | compat finish
-  short forms: knife? is NOT overloaded here; use: cs knife | cs rush | cs pants | cs finish
-  refuse | compat off | ~compat
-  Refusal keeps the same won action right for the first Standard action.
+Cultivation / violation / Report
+  cultivate [normal|flying]        (first omitted choice defaults to normal)
+  teleport B.roof [deliberate] | ~>B.roof
+  report A on B [intent] | rep A B [intent] | @A!@B:d
+  point r s | rps rock scissors | (r:s)
 
-Information / administration (free)
-  state | status | :state
-  me | items
-  map | locations
-  log [N] | :log [N]
-  undo | :undo
-  help | ?
-  quit | exit
+1v1 compatibility
+  knife? -> rush? -> pants? -> finish?
+  Either player may contribute the next expected step.
+  refuse | ~compat | ~              (switches to Standard; action right retained)
 
-Recovered-but-not-invented historical gaps:
-  - Church prayer/random-effect table is not recovered.
-  - Role-identity conditional victory rules are not recovered.
-  - Alternate load/defend/fire Report protocol is not recovered.
-  - 1v1 controller-change-but-still-cooperating edge semantics are unresolved.
-The engine rejects these unknown mechanics rather than fabricating them.
-=========================================
+Free shell statements
+  state | me | map | log [20] | undo | language | symbols | defaults | help | quit
+
+Inactive by explicit design in this profile: Church prayer table, identity victory,
+and load/defend/fire Report. Church remains an ordinary map location.
+==================================
 )HELP";
+    }
+
+    void printLanguage() const {
+        cout<<"language OTL version 1.0; profile core; report point; victory team-elimination; "
+              "church ordinary-location; identity off; ldf-report off;\n";
+        cout<<"pipeline: Unicode punctuation -> tokens -> aliases/object-order -> defaults -> canonical action -> rule transaction.\n";
     }
 
     void printMap() const {
@@ -668,6 +822,7 @@ The engine rejects these unknown mechanics rather than fabricating them.
         if(parts.empty()) return true;
         string c=lower(parts[0]);
         if(c=="help"||c=="?"||c==":help"){printHelp();return true;}
+        if(c=="language"||c=="lang"||c=="syntax"||c=="grammar"||c=="symbols"||c=="defaults"||c=="rules"){printLanguage();cout<<"Use 'help' for the executable surface forms; LANGUAGE.md contains the normative grammar and type system.\n";return true;}
         if(c=="state"||c=="status"||c==":state"){cout<<game.publicState();return true;}
         if(c=="map"||c=="locations"){printMap();return true;}
         if(c=="log"||c==":log"){int n=20;if(parts.size()>1)n=stoi(parts[1]);printLog(n);return true;}
@@ -689,56 +844,85 @@ The engine rejects these unknown mechanics rather than fabricating them.
     }
 
     bool executeAction(const string& actor,string line) {
-        line=trim(line);if(line.empty())return false;
-        auto parts=split_ws(line);if(meta(parts))return false;
+        line=canonicalPunctuation(trim(line));if(line.empty())return false;
+        auto rawParts=split_ws(fieldSeparated(line));if(meta(rawParts))return false;
         Game before=game;size_t oldLog=game.log.size();
         try {
-            string c=lower(parts[0]);
-            // Symbol normalization.
-            if(c.rfind("->",0)==0 && c.size()>2){parts={"move",c.substr(2)};c="move";}
-            else if(c.size()>1&&c[0]=='>'&&c[1]!='>'){parts={"move",c.substr(1)};c="move";}
-            else if(c=="+&*"){parts={"pickup"};c="pickup";}
-            else if(c.rfind("+@",0)==0){ /* symbolic steal is dispatched below */ }
-            else if(c.rfind("+#",0)==0||c.rfind("+",0)==0){string x=c[0]=='+'?c.substr(1):c; if(!x.empty()&&x[0]=='#')x=x.substr(1);parts={"get",x};c="get";}
-            else if(c.rfind("~#",0)==0){parts={"convert",c.substr(2)};c="convert";}
-            else if(c=="-#*"){parts={"drop","all"};c="drop";}
-            else if(c=="!*"){parts={"suplex"};c="suplex";}
-            else if(c=="~s"){parts={"wake"};c="wake";}
-            else if(c=="!!door"){parts={"dog"};c="dog";}
-            else if(c.rfind("\\@",0)==0){parts={"pull",c.substr(2)};c="pull";}
-            else if(c.rfind("~>",0)==0){string dst=c.size()>2?c.substr(2):"";parts={"teleport",dst}; if(split_ws(line).size()>1){auto raw=split_ws(line);if(dst.empty())dst=raw[1];parts={"teleport",dst};if(raw.size()>2)parts.push_back(raw[2]);}c="teleport";}
-            else if(c.rfind("!#",0)==0){string it=c.substr(2);parts={"fire",it};auto raw=split_ws(line);for(size_t i=1;i<raw.size();++i)parts.push_back(raw[i]);c="fire";}
+            ActionCommand command=normalizeAction(line);
+            string c=command.verb;
+            vector<string> parts={c};parts.insert(parts.end(),command.args.begin(),command.args.end());
 
             if(game.phase==Phase::Compatibility && c!="compat" && c!="cs" && c!="refuse")
-                throw RuleError("Classic 1v1 compatibility phase is active. Use 'compat <step>' / 'cs <step>', or 'refuse' before Standard actions.");
+                throw RuleError("Classic 1v1 compatibility is active. Use knife? | rush? | pants? | finish?, or ~ to refuse.");
 
-            if(c=="move"||c=="mv"||c=="go"||c=="walk"||c=="run"||c=="->"){if(parts.size()<2)throw RuleError("Usage: move <location>");game.move(actor,resolveLocation(parts[1]));}
-            else if(c=="jump31"||c=="j31"||c=="jump")game.jump31(actor);
-            else if(c=="open"||c=="o"){if(parts.size()!=2)throw RuleError("Usage: open <house>");game.openDoor(actor,resolveHouse(parts[1]));}
-            else if(c=="close"||c=="c"){if(parts.size()!=2)throw RuleError("Usage: close <house>");game.closeDoor(actor,resolveHouse(parts[1]));}
-            else if(c=="lock"||c=="l"){if(parts.size()!=2)throw RuleError("Usage: lock <house>");game.lockDoor(actor,resolveHouse(parts[1]));}
-            else if(c=="door"){if(parts.size()!=3)throw RuleError("Usage: door <house> open|close|lock");string h=resolveHouse(parts[1]),op=lower(parts[2]);if(op=="open"||op=="o")game.openDoor(actor,h);else if(op=="close"||op=="c")game.closeDoor(actor,h);else if(op=="lock"||op=="l")game.lockDoor(actor,h);else throw RuleError("Unknown door operation.");}
-            else if(c=="dog"||c=="ctdbd")game.dog(actor);
-            else if(c=="wake"||c=="w")game.wake(actor);
-            else if(c=="get"||c=="take-new"){if(parts.size()!=2)throw RuleError("Usage: get knife|gun|bullet");string x=lower(parts[1]);if(!x.empty()&&x[0]=='#')x=x.substr(1);if(x=="knife"||x=="k")game.getKnife(actor);else if(x=="gun"||x=="g")game.getGun(actor);else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);else throw RuleError("get supports knife, gun, bullet.");}
-            else if(c=="convert"||c=="toggle"||c=="switch"){if(parts.size()!=2)throw RuleError("Usage: convert <knife>");game.convertKnife(actor,resolveItem(actor,parts[1],ItemKind::Knife));}
-            else if(c=="combine"||c=="ap"){if(parts.size()!=3)throw RuleError("Usage: combine <ordinary-bullet> <ordinary-bullet>");game.combineAP(actor,resolveItem(actor,parts[1],ItemKind::Bullet,nullopt,AmmoType::Normal),resolveItem(actor,parts[2],ItemKind::Bullet,nullopt,AmmoType::Normal));}
-            else if(c=="load"||c=="ld"){if(parts.size()!=3)throw RuleError("Usage: load <gun> <bullet>");game.loadGun(actor,resolveItem(actor,parts[1],ItemKind::Gun),resolveItem(actor,parts[2],ItemKind::Bullet));}
-            else if(c=="drop"){if(parts.size()<2)throw RuleError("Usage: drop all | drop <items...>");vector<int> ids;if(lower(parts[1])=="all"){for(auto& x:game.p(actor).inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string t=parts[i];if(!t.empty()&&t[0]=='-')t=t.substr(1);ids.push_back(resolveItem(actor,t));}game.dropItems(actor,ids);}
-            else if(c.size()>1&&c[0]=='-'){vector<int> ids;for(auto& t:parts){string z=t;if(!z.empty()&&z[0]=='-')z=z.substr(1);ids.push_back(resolveItem(actor,z));}game.dropItems(actor,ids);}
-            else if(c=="pickup"||c=="pick"||c=="collect")game.pickupAll(actor);
-            else if(c=="steal"||c=="take"){if(parts.size()!=3)throw RuleError("Usage: steal <player> <item>");string target=resolvePlayer(parts[1]);game.steal(actor,target,resolveItem(target,parts[2]));}
-            else if(c.rfind("+@",0)==0){auto slash=c.find('/');if(slash==string::npos)throw RuleError("Symbolic steal: +@B/#12");string target=resolvePlayer(c.substr(2,slash-2));string it=c.substr(slash+1);game.steal(actor,target,resolveItem(target,it));}
-            else if(c=="cultivate"||c=="cult"||c=="wand"){optional<KnifeMode> m;if(parts.size()>1)m=parseKnifeMode(parts[1]);game.cultivate(actor,m);}
-            else if(c=="knife"||c=="stab"||c=="slash"){if(game.phase==Phase::Compatibility)throw RuleError("In compatibility phase use 'cs knife' or 'compat small-knife' to avoid ambiguity.");if(parts.size()!=2)throw RuleError("Usage: knife <normal-knife>");game.knifeAttack(actor,resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Normal));}
-            else if(c=="self"||c=="selfhit"){if(parts.size()!=2)throw RuleError("Usage: self <normal-knife>");game.selfAttack(actor,resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Normal));}
-            else if(c=="suplex"||c=="sx")game.suplex(actor);
-            else if(c=="pull"||c=="drag"){if(parts.size()!=2)throw RuleError("Usage: pull <player>");game.pullDown(actor,resolvePlayer(parts[1]));}
-            else if(c=="aim"||c=="a"){if(parts.size()<3)throw RuleError("Usage: aim <weapon> <location> [door|window] OR aim <weapon> <location> via <door|window>");int id=resolveItem(actor,parts[1]);string target=resolveLocation(parts[2]);string pen;if(parts.size()==4)pen=lower(parts[3]);if(parts.size()>=5&&lower(parts[3])=="via")pen=lower(parts[4]);if(!pen.empty()&&pen!="door"&&pen!="window")throw RuleError("Penetration path must be door or window.");game.aim(actor,id,target,pen);}
-            else if(c=="aimdoor"||c=="ad"){if(parts.size()!=3)throw RuleError("Usage: aimdoor <gun> <house>");game.aimStructure(actor,resolveItem(actor,parts[1],ItemKind::Gun),resolveHouse(parts[2]),"door");}
-            else if(c=="aimwindow"||c=="aw"){if(parts.size()!=3)throw RuleError("Usage: aimwindow <gun> <house>");game.aimStructure(actor,resolveItem(actor,parts[1],ItemKind::Gun),resolveHouse(parts[2]),"window");}
-            else if(c=="fire"||c=="shoot"){if(parts.size()<2)throw RuleError("Usage: fire <gun> [normal|ap] OR fire <flying-knife>");int id=resolveItem(actor,parts[1]);const Item& x=game.item(game.p(actor),id);if(x.kind==ItemKind::Gun){AmmoType a;if(parts.size()>=3)a=parseAmmo(parts[2]);else{if(x.loaded.empty())throw RuleError("Gun is empty.");a=x.loaded.front();}game.fireGun(actor,id,a);}else if(x.kind==ItemKind::Knife)game.fireKnife(actor,id);else throw RuleError("Only a gun or flying knife can fire.");}
-            else if(c=="throw"){if(parts.size()!=2)throw RuleError("Usage: throw <flying-knife>");game.fireKnife(actor,resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Flying));}
+            if(c=="move"){if(parts.size()!=2)throw RuleError("Usage: move <location>");game.move(actor,resolveLocation(parts[1]));}
+            else if(c=="jump31"){if(parts.size()!=1)throw RuleError("jump31 takes no argument.");game.jump31(actor);}
+            else if(c=="open"||c=="close"||c=="lock"){
+                if(parts.size()>2)throw RuleError(c+" accepts at most one house.");
+                string h=parts.size()==2?resolveHouse(parts[1]):adjacentHouse(actor);
+                if(c=="open")game.openDoor(actor,h);else if(c=="close")game.closeDoor(actor,h);else game.lockDoor(actor,h);
+            }
+            else if(c=="dog")game.dog(actor);
+            else if(c=="wake")game.wake(actor);
+            else if(c=="get"){
+                string x=parts.size()>1?lower(parts[1]):"knife";if(parts.size()>2)throw RuleError("Usage: get [knife|gun|bullet]");if(!x.empty()&&x[0]=='#')x=x.substr(1);
+                if(x=="knife"||x=="k")game.getKnife(actor);else if(x=="gun"||x=="g")game.getGun(actor);else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);else throw RuleError("get supports knife, gun, bullet.");
+            }
+            else if(c=="convert"){if(parts.size()>2)throw RuleError("Usage: convert [knife]");string selector=parts.size()==2?parts[1]:"knife";game.convertKnife(actor,resolveItem(actor,selector,ItemKind::Knife));}
+            else if(c=="combine"){
+                int a,b;if(parts.size()==1){auto ids=firstItems(actor,ItemKind::Bullet,2,nullopt,AmmoType::Normal);a=ids[0];b=ids[1];}
+                else if(parts.size()==3){a=resolveItem(actor,parts[1],ItemKind::Bullet,nullopt,AmmoType::Normal);b=resolveItem(actor,parts[2],ItemKind::Bullet,nullopt,AmmoType::Normal);}
+                else throw RuleError("Usage: combine [ordinary-bullet ordinary-bullet]");
+                game.combineAP(actor,a,b);
+            }
+            else if(c=="load"){
+                int gid=0,bid=0;
+                auto defaultGun=[&](){for(const auto& x:game.p(actor).inventory)if(x.kind==ItemKind::Gun&&x.loaded.size()<2)return x.id;throw RuleError("No carried gun with chamber capacity is available.");};
+                if(parts.size()==1){gid=defaultGun();bid=resolveItem(actor,"bullet",ItemKind::Bullet);}
+                else if(parts.size()==2){bool isGun=true;try{gid=resolveItem(actor,parts[1],ItemKind::Gun);}catch(const RuleError&){isGun=false;}if(isGun)bid=resolveItem(actor,"bullet",ItemKind::Bullet);else{bid=resolveItem(actor,parts[1],ItemKind::Bullet);gid=defaultGun();}}
+                else if(parts.size()==3){gid=resolveItem(actor,parts[1],ItemKind::Gun);bid=resolveItem(actor,parts[2],ItemKind::Bullet);}
+                else throw RuleError("Usage: load [gun] [bullet]");
+                game.loadGun(actor,gid,bid);
+            }
+            else if(c=="drop"||c=="symbolic-drop"){
+                vector<int> ids;bool all=parts.size()==1||(parts.size()>1&&(lower(parts[1])=="all"||parts[1]=="*"));
+                if(all){for(const auto& x:game.p(actor).inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string t=parts[i];if(!t.empty()&&t[0]=='-')t=t.substr(1);ids.push_back(resolveItem(actor,t));}game.dropItems(actor,ids);
+            }
+            else if(c=="pickup")game.pickupAll(actor);
+            else if(c=="steal"){
+                if(parts.size()<2||parts.size()>3)throw RuleError("Usage: steal <player> [item]");
+                string target=resolvePlayer(parts[1]);int id;
+                if(parts.size()==3)id=resolveItem(target,parts[2]);else{if(game.p(target).inventory.empty())throw RuleError("Target carries no item.");id=game.p(target).inventory.front().id;}game.steal(actor,target,id);
+            }
+            else if(c=="symbolic-steal"){
+                string z=parts.at(1);auto slash=z.find('/');if(slash==string::npos)throw RuleError("Symbolic steal: +@B/#12");string target=resolvePlayer(z.substr(2,slash-2));string it=z.substr(slash+1);if(it.empty()&&game.p(target).inventory.empty())throw RuleError("Target carries no item.");int id=it.empty()?game.p(target).inventory.front().id:resolveItem(target,it);game.steal(actor,target,id);
+            }
+            else if(c=="cultivate"){
+                optional<KnifeMode> m;if(parts.size()>2)throw RuleError("Usage: cultivate [normal|flying]");if(parts.size()==2)m=parseKnifeMode(parts[1]);else if(game.p(actor).cultivationCount==0)m=KnifeMode::Normal;game.cultivate(actor,m);
+            }
+            else if(c=="knife"){if(parts.size()>2)throw RuleError("Usage: knife [normal-knife]");string s=parts.size()==2?parts[1]:"knife/n";game.knifeAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
+            else if(c=="self"){if(parts.size()>2)throw RuleError("Usage: self [normal-knife]");string s=parts.size()==2?parts[1]:"knife/n";game.selfAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
+            else if(c=="suplex")game.suplex(actor);
+            else if(c=="pull"){if(parts.size()>2)throw RuleError("Usage: pull [player]");string target=parts.size()==2?resolvePlayer(parts[1]):defaultPullTarget(actor);game.pullDown(actor,target);}
+            else if(c=="aim"){
+                if(parts.size()<2)throw RuleError("Usage: aim [weapon] <location> [via door|window]");
+                int id;string targetToken;size_t extra;bool firstIsLocation=true;try{resolveLocation(parts[1]);}catch(const RuleError&){firstIsLocation=false;}
+                if(firstIsLocation){targetToken=parts[1];extra=2;try{id=resolveItem(actor,"gun",ItemKind::Gun);}catch(const RuleError&){id=resolveItem(actor,"knife/f",ItemKind::Knife,KnifeMode::Flying);}}
+                else{if(parts.size()<3)throw RuleError("Explicit weapon requires a target location.");id=resolveItem(actor,parts[1]);targetToken=parts[2];extra=3;}
+                string pen;if(parts.size()>extra){if(lower(parts[extra])=="via"&&parts.size()>extra+1)pen=lower(parts[extra+1]);else pen=lower(parts[extra]);}
+                if(!pen.empty()&&pen!="door"&&pen!="window")throw RuleError("Penetration path must be door or window.");
+                game.aim(actor,id,resolveLocation(targetToken),pen);
+            }
+            else if(c=="aimdoor"||c=="aimwindow"){
+                if(parts.size()<2||parts.size()>3)throw RuleError("Usage: "+c+" [gun] <house>");
+                int gid;string h;if(parts.size()==2){gid=resolveItem(actor,"gun",ItemKind::Gun);h=resolveHouse(parts[1]);}else{gid=resolveItem(actor,parts[1],ItemKind::Gun);h=resolveHouse(parts[2]);}game.aimStructure(actor,gid,h,c=="aimdoor"?"door":"window");
+            }
+            else if(c=="fire"){
+                if(parts.size()>3)throw RuleError("Usage: fire [gun|flying-knife] [normal|ap]");
+                int id=parts.size()>1?resolveItem(actor,parts[1]):defaultAimedWeapon(actor);const Item& x=game.item(game.p(actor),id);
+                if(x.kind==ItemKind::Gun){AmmoType a;if(parts.size()>=3)a=parseAmmo(parts[2]);else{if(x.loaded.empty())throw RuleError("Gun is empty.");a=x.loaded.front();}game.fireGun(actor,id,a);}else if(x.kind==ItemKind::Knife)game.fireKnife(actor,id);else throw RuleError("Only a gun or flying knife can fire.");
+            }
+            else if(c=="throw"){if(parts.size()>2)throw RuleError("Usage: throw [flying-knife]");int id=parts.size()==2?resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Flying):defaultAimedWeapon(actor);game.fireKnife(actor,id);}
             else if(c=="cheat"){if(parts.size()<4||lower(parts[1])!="move")throw RuleError("Usage: cheat move <location> accidental|deliberate");game.cheatTeleport(actor,resolveLocation(parts[2]),parseIntent(parts[3]));}
             else if(c=="teleport"){if(parts.size()<2)throw RuleError("Usage: teleport <location> [intent]");Intent in=parts.size()>2?parseIntent(parts[2]):Intent::Deliberate;game.cheatTeleport(actor,resolveLocation(parts[1]),in);}
             else if(c=="compat"||c=="cs"){
@@ -757,7 +941,7 @@ The engine rejects these unknown mechanics rather than fabricating them.
                 for(size_t i=oldLog;i<game.log.size();++i) cout<<"  - "<<game.log[i]<<"\n";
                 return false;
             }
-            else if(c=="pray")throw RuleError("Church prayer effects are historically unrecovered; engine will not invent them.");
+            else if(c=="pray")throw RuleError("pray is not defined by the active Core profile; church is an ordinary location.");
             else throw RuleError("Unknown action: "+parts[0]+". Use 'help'.");
         } catch(const exception& e){game=before;cout<<"ERROR: "<<e.what()<<"\nState rolled back; action right not consumed.\n";return false;}
         cout<<"OK:\n";for(size_t i=oldLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
@@ -765,22 +949,34 @@ The engine rejects these unknown mechanics rather than fabricating them.
     }
 
     void parseReportGlobal(string line) {
-        auto parts=split_ws(line);string c=lower(parts[0]);
+        line=canonicalPunctuation(trim(line));string compact=lower(line);
+        if(compact.size()>=5&&compact.front()=='('&&compact.back()==')'&&(compact.find(':')!=string::npos||compact.find('|')!=string::npos)){
+            string z=compact.substr(1,compact.size()-2);auto pos=z.find(':');if(pos==string::npos)pos=z.find('|');Game before=game;game.pointRound(parseThrow(trim(z.substr(0,pos))),parseThrow(trim(z.substr(pos+1))));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;
+        }
+        auto parts=split_ws(fieldSeparated(line));if(parts.empty())throw RuleError("Empty Report statement.");string c=lower(parts[0]);
         if(c.rfind("@",0)==0&&c.find("!@")!=string::npos){ // @A!@B:d
             auto bang=c.find("!@");string reporter=c.substr(1,bang-1);string rest=c.substr(bang+2);optional<Intent> in;auto col=rest.find(':');string accused=rest;if(col!=string::npos){accused=rest.substr(0,col);in=parseIntent(rest.substr(col+1));}Game before=game;game.report(resolvePlayer(reporter),resolvePlayer(accused),in);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
-        if(c=="report"||c=="rep"){string reporter,accused;optional<Intent> in;if(c=="report"){if(parts.size()<4||lower(parts[2])!="on")throw RuleError("Usage: report A on B [intent]");reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[3]);if(parts.size()>4)in=parseIntent(parts[4]);}else{if(parts.size()<3)throw RuleError("Usage: rep A B [intent]");reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[2]);if(parts.size()>3)in=parseIntent(parts[3]);}Game before=game;game.report(reporter,accused,in);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
+        if(c=="report"||c=="rep"){
+            string reporter,accused;optional<Intent> in;
+            if(parts.size()>=4&&lower(parts[2])=="on"){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[3]);if(parts.size()>4)in=parseIntent(parts[4]);}
+            else if(c=="rep"&&parts.size()>=3){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[2]);if(parts.size()>3)in=parseIntent(parts[3]);}
+            else if(actionActor&&parts.size()>=2){reporter=*actionActor;accused=resolvePlayer(parts[1]);if(parts.size()>2)in=parseIntent(parts[2]);}
+            else throw RuleError("Usage: report A on B [intent] | rep A B [intent]; with a current actor: report B [intent].");
+            Game before=game;game.report(reporter,accused,in);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;
+        }
         if(c=="point"||c=="rps"){if(parts.size()!=3)throw RuleError("Usage: point <reporter-throw> <accused-throw>");Game before=game;game.pointRound(parseThrow(parts[1]),parseThrow(parts[2]));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
-        if(c.size()>=5&&c.front()=='('&&c.back()==')'&&c.find(':')!=string::npos){string z=c.substr(1,c.size()-2);auto pos=z.find(':');Game before=game;game.pointRound(parseThrow(z.substr(0,pos)),parseThrow(z.substr(pos+1)));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
         throw RuleError("Expected Report/point command.");
     }
 
     void run() {
-        cout<<"Our Town C++ Terminal v1.0\nType 'help'. All game information is public.\n"<<game.publicState();
+        cout<<"Our Town C++ Terminal v2.0\n";
+        printLanguage();
+        cout<<"Type 'help'. All game information is public.\n"<<game.publicState();
         while(!quit){
             if(auto w=game.winnerTeam();w && game.phase==Phase::Standard){cout<<"\nWINNER TEAM: "<<*w<<"\n";break;}
             try {
-                if(game.reportCase.active){cout<<"town/report> ";string line;if(!getline(cin,line))break;line=trim(line);if(line.empty())continue;auto pt=split_ws(line);if(meta(pt))continue;parseReportGlobal(line);continue;}
-                if(actionActor){string actor=*actionActor;cout<<"town/"<<actor<<"*> ";string line;if(!getline(cin,line))break;line=trim(line);if(line.empty())continue;auto parts=split_ws(line);if(meta(parts))continue;
+                if(game.reportCase.active){cout<<"town/report> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto pt=split_ws(fieldSeparated(line));if(meta(pt))continue;parseReportGlobal(line);continue;}
+                if(actionActor){string actor=*actionActor;cout<<"town/"<<actor<<"*> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto parts=split_ws(fieldSeparated(line));if(meta(parts))continue;
                     // Immediate Report is globally legal even while an action right is waiting; it does not consume it.
                     string lc=lower(parts[0]);if(lc=="report"||lc=="rep"||(lc.size()>0&&lc[0]=='@'&&lc.find("!@")!=string::npos)){parseReportGlobal(line);continue;}
                     Game before=game;bool consumed=executeAction(actor,line);if(consumed){undoStack.push_back(before);actionActor.reset();game.turn++;if(game.dogWindow.active&&game.dogWindow.owner==actor&&game.log.size()>before.log.size()){
@@ -789,7 +985,7 @@ The engine rejects these unknown mechanics rather than fabricating them.
                             }}
                     continue;
                 }
-                cout<<"town/T"<<game.turn<<"> ";string line;if(!getline(cin,line))break;line=trim(line);if(line.empty())continue;auto parts=split_ws(line);if(meta(parts))continue;string c=lower(parts[0]);
+                cout<<"town/T"<<game.turn<<"> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto parts=split_ws(fieldSeparated(line));if(meta(parts))continue;string c=lower(parts[0]);
                 if(c=="report"||c=="rep"||(c.size()>0&&c[0]=='@'&&c.find("!@")!=string::npos)||c=="point"||c=="rps"||(c.front()=='('&&c.back()==')')){parseReportGlobal(line);continue;}
                 // One-line winner/action syntax.
                 auto arrow=line.find("->");if(arrow!=string::npos){string left=trim(line.substr(0,arrow)),right=trim(line.substr(arrow+2));auto lp=split_ws(left);string actor;if(lp.size()==1)actor=lp[0];else if(lp.size()==2&&(lower(lp[0])=="win"||lower(lp[0])=="grant"))actor=lp[1];else throw RuleError("Left side of '->' must be a player or 'win/grant <player>'.");Game beforeGrant=game;grant(actor);string a=*actionActor;Game beforeAction=game;bool consumed=executeAction(a,right);if(consumed){undoStack.push_back(beforeGrant);actionActor.reset();game.turn++;}else if(game.phase==Phase::Standard && lower(right)!="refuse"){}continue;}
@@ -800,19 +996,20 @@ The engine rejects these unknown mechanics rather than fabricating them.
     }
 };
 
-static vector<pair<string,string>> parseRoster(const string& spec) {
-    vector<pair<string,string>> r;
+static vector<tuple<string,string,double>> parseRoster(const string& spec,double defaultHp) {
+    vector<tuple<string,string,double>> r;
     set<string> namesLower, teamsLower;
     stringstream ss(spec); string part;
     while(getline(ss,part,',')) {
-        auto pos=part.find(':');
-        if(pos==string::npos) throw RuleError("--players format: A:red,B:blue");
-        string name=trim(part.substr(0,pos)), team=trim(part.substr(pos+1));
+        vector<string> fields;stringstream ps(part);string field;while(getline(ps,field,':'))fields.push_back(trim(field));
+        if(fields.size()<2||fields.size()>3) throw RuleError("--players format: A:red[:HP],B:blue[:HP]");
+        string name=fields[0],team=fields[1];double hp=defaultHp;
+        if(fields.size()==3){try{hp=stod(fields[2]);}catch(const exception&){throw RuleError("Invalid HP for player "+name+".");}}
         string nl=lower(name), tl=lower(team);
-        if(name.empty()||team.empty()) throw RuleError("Player and team names must be non-empty.");
+        if(name.empty()||team.empty()||hp<=0) throw RuleError("Player/team must be non-empty and personal HP must be positive.");
         if(name.find(':')!=string::npos||name.front()=='@') throw RuleError("Player names cannot contain ':' or begin with '@'.");
         if(namesLower.count(nl)) throw RuleError("Player names must be unique (case-insensitive).");
-        namesLower.insert(nl); teamsLower.insert(tl); r.push_back({name,team});
+        namesLower.insert(nl); teamsLower.insert(tl); r.push_back({name,team,hp});
     }
     if(r.size()<2) throw RuleError("At least two players are required.");
     if(teamsLower.size()<2) throw RuleError("At least two teams are required.");
@@ -820,9 +1017,9 @@ static vector<pair<string,string>> parseRoster(const string& spec) {
 }
 
 static Game interactiveSetup() {
-    int n,k;double hp;cout<<"Number of players N = ";cin>>n;cout<<"Number of teams K = ";cin>>k;cout<<"Initial HP = ";cin>>hp;string dummy;getline(cin,dummy);if(n<2||k<2||k>n||hp<=0)throw RuleError("Require N>=2, 2<=K<=N, HP>0.");vector<string> teams(k);for(int i=0;i<k;++i){cout<<"Team "<<i+1<<" name = ";getline(cin,teams[i]);if(trim(teams[i]).empty())throw RuleError("Team name cannot be empty.");}
-    vector<pair<string,string>> r;set<string> used;for(int i=0;i<n;++i){string name,team;cout<<"Player "<<i+1<<" name = ";getline(cin,name);if(name.empty()||used.count(name))throw RuleError("Player name must be unique and non-empty.");used.insert(name);cout<<"Team for "<<name<<" (name or 1.."<<k<<") = ";getline(cin,team);if(all_of(team.begin(),team.end(),::isdigit)){int x=stoi(team);if(x<1||x>k)throw RuleError("Bad team index.");team=teams[x-1];}else if(find(teams.begin(),teams.end(),team)==teams.end())throw RuleError("Unknown team.");r.push_back({name,team});}
-    return Game(r,hp);
+    int n,k;double defaultHp;cout<<"Number of players N = ";cin>>n;cout<<"Number of teams K = ";cin>>k;cout<<"Default HP (used when a player's HP is blank) = ";cin>>defaultHp;string dummy;getline(cin,dummy);if(n<2||k<2||k>n||defaultHp<=0)throw RuleError("Require N>=2, 2<=K<=N, default HP>0.");vector<string> teams(k);for(int i=0;i<k;++i){cout<<"Team "<<i+1<<" name = ";getline(cin,teams[i]);if(trim(teams[i]).empty())throw RuleError("Team name cannot be empty.");}
+    vector<tuple<string,string,double>> r;set<string> used;for(int i=0;i<n;++i){string name,team,hpText;cout<<"Player "<<i+1<<" name = ";getline(cin,name);if(name.empty()||used.count(lower(name)))throw RuleError("Player name must be unique and non-empty.");used.insert(lower(name));cout<<"Team for "<<name<<" (name or 1.."<<k<<") = ";getline(cin,team);if(!team.empty()&&all_of(team.begin(),team.end(),::isdigit)){int x=stoi(team);if(x<1||x>k)throw RuleError("Bad team index.");team=teams[x-1];}else if(find(teams.begin(),teams.end(),team)==teams.end())throw RuleError("Unknown team.");cout<<"Initial HP for "<<name<<" ["<<defaultHp<<"] = ";getline(cin,hpText);double hp=trim(hpText).empty()?defaultHp:stod(hpText);if(hp<=0)throw RuleError("Personal HP must be positive.");r.push_back({name,team,hp});}
+    return Game(r);
 }
 
 static void selfTest() {
@@ -1031,7 +1228,33 @@ static void selfTest() {
         g.compatAction("A","knife");g.compatAction("A","rush");g.compatAction("A","pants");g.compatAction("A","finish");
         if(g.p("B").alive) throw runtime_error("compat finish failed");
     }
-    cout<<"ALL SELF-TESTS PASSED (17 rule groups)\n";
+    // 18. Compatibility progress is joint and survives contributor changes.
+    {
+        Game g({{"A","r"},{"B","b"}},4);
+        g.compatAction("A","knife");g.compatAction("B","rush");g.compatAction("A","pants");g.compatAction("B","finish");
+        if(g.p("A").alive) throw runtime_error("cross-controller compatibility failed");
+    }
+    // 19. Initial/current HP are independent per-player fields.
+    {
+        vector<tuple<string,string,double>> roster={{"A","r",5.0},{"B","b",6.5},{"C","g",3.0}};
+        Game g(roster);
+        if(fabs(g.p("A").hp-5.0)>1e-9||fabs(g.p("B").hp-6.5)>1e-9||fabs(g.p("C").initialHp-3.0)>1e-9)
+            throw runtime_error("personal HP initialization failed");
+    }
+    // 20. Compatibility proposal and object/direction variants normalize canonically.
+    {
+        Terminal t(Game({{"A","r"},{"B","b"}},4));
+        if(t.normalizeAction("knife?").canonical()!="compat small-knife")throw runtime_error("knife? normalization failed");
+        if(t.normalizeAction("B door open").canonical()!="open B")throw runtime_error("object-first door normalization failed");
+    }
+    // 21. Full-width punctuation and field separators are first-class syntax.
+    {
+        Terminal t(Game({{"A","r"},{"B","b"},{"C","g"}},4));
+        if(t.normalizeAction("＞B．roof").canonical()!="move B.roof")throw runtime_error("full-width move normalization failed");
+        if(t.normalizeAction("aim｜gun｜B．in｜door").canonical()!="aim gun B.in door")throw runtime_error("field separator normalization failed");
+        if(t.normalizeAction("＋knife").canonical()!="get knife")throw runtime_error("full-width acquire normalization failed");
+    }
+    cout<<"ALL SELF-TESTS PASSED (21 rule groups)\n";
 }
 
 } // namespace ot
@@ -1040,9 +1263,9 @@ int main(int argc,char** argv){
     using namespace ot;
     try {
         string playersSpec;double hp=4;bool test=false;
-        for(int i=1;i<argc;++i){string a=argv[i];if(a=="--players"&&i+1<argc)playersSpec=argv[++i];else if(a=="--hp"&&i+1<argc)hp=stod(argv[++i]);else if(a=="--self-test")test=true;else if(a=="--help"){cout<<"Usage: ./our_town [--players A:red,B:blue] [--hp 4] [--self-test]\n";return 0;}else throw RuleError("Unknown CLI option: "+a);}
+        for(int i=1;i<argc;++i){string a=argv[i];if(a=="--players"&&i+1<argc)playersSpec=argv[++i];else if(a=="--hp"&&i+1<argc)hp=stod(argv[++i]);else if(a=="--self-test")test=true;else if(a=="--help"){cout<<"Usage: ./our_town [--players A:red[:HP],B:blue[:HP]] [--hp DEFAULT] [--self-test]\n";return 0;}else throw RuleError("Unknown CLI option: "+a);}
         if(test){selfTest();return 0;}
-        Game g=playersSpec.empty()?interactiveSetup():Game(parseRoster(playersSpec),hp);
+        Game g=playersSpec.empty()?interactiveSetup():Game(parseRoster(playersSpec,hp));
         Terminal(std::move(g)).run();
     } catch(const exception& e){cerr<<"Fatal: "<<e.what()<<"\n";return 1;}
     return 0;
