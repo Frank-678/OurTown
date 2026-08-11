@@ -1,0 +1,15 @@
+/build/
+/out/
+/our_town
+/our_town_tests
+/our_town_bless_example
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+our_town_MATCH-*.jsonl
+.DS_Store

@@ -1,9 +1,9 @@
-# Our Town Language — OTL 1.1
+# Our Town Language — OTL 1.2
 
 OTL is the executable command language of the C++ Core profile. Many surface forms normalize to one small canonical language. Normalization never bypasses rule validation.
 
 ```text
-language OTL version 1.1;
+language OTL version 1.2;
 profile core;
 report point;
 victory team-elimination;
@@ -24,7 +24,7 @@ UTF-8 punctuation canonicalization
   -> atomic rule transaction
 ```
 
-An action either commits completely or restores the full pre-action snapshot. Parse/rule failure never consumes the current action right.
+Syntax, unresolved identifiers, invalid parameters, and a disabled parameter omission restore the pre-input state and do not consume the action right. After a winner exists, a well-formed actor action in the violation-tolerant instruction set may instead create a provisional violation and consume that right.
 
 ## 2. Lexical layer
 
@@ -86,7 +86,10 @@ Aim {
 PendingViolation {
   accused
   intent                 // derived only
+  operation
   beforeLocation, afterLocation
+  beforeWorld            // complete state snapshot
+  effectApplied
   originalTurn
 }
 
@@ -94,6 +97,17 @@ ReportCase {
   reporter, accused
   intent                 // copied from PendingViolation
   point rounds/results
+}
+
+AuditOperation {
+  operationId, sequence
+  receivedAtUtc, completedAtUtc
+  turnId, promptContext, actor
+  rawInput, normalizedInput
+  classification, outcome, detail
+  actionRightConsumed
+  beforeStateFingerprint, afterStateFingerprint
+  relatedEventIds[]
 }
 ```
 
@@ -128,8 +142,11 @@ roster      ::= player_spec ("," player_spec)+ ;
 ## 6. Statements
 
 ```ebnf
-statement        ::= meta | winner | winner_action | action
+statement        ::= meta | check | winner | winner_action | action
                    | report_statement | point_statement ;
+
+check            ::= "check(" action ")"
+                   | "check(" PLAYER "->" action ")" ;
 
 winner           ::= PLAYER | "@" PLAYER | "win" PLAYER
                    | "grant" PLAYER | ">>" PLAYER ;
@@ -181,7 +198,13 @@ refuse        ::= "refuse" ;
 
 Direct `aimdoor`/`aimwindow` is not a canonical action. A door or window may only be struck as an entity in a declared interior trajectory.
 
-## 8. Movement source and intent derivation
+## 8. Violation-tolerant actions and intent derivation
+
+The violation-tolerant set consists of state-changing actor actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire. Winner submission, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are excluded.
+
+For every included action, ordinary syntax derives `accidental` only when the well-formed action violates an active rule. Prefixing the same action with `cheat` derives `deliberate`. A `cheat` prefix on an otherwise legal action is rejected atomically and retains the action right.
+
+Movement also has dedicated deliberate spellings:
 
 Ordinary surface family:
 
@@ -204,6 +227,10 @@ Normalization attaches an immutable source:
 | marked | reject atomically; retain action right | provisionally apply and derive `deliberate` |
 
 A marked no-op is rejected. No `a/d` option exists.
+
+For non-movement actions, use `cheat <action>`, for example `cheat open B`, `cheat steal B #12`, or `cheat fire gun ap`. The command must still be syntactically complete and its identifiers/selectors must resolve. A malformed command is `ERROR`, not a violation.
+
+An illegal action's deterministic effects are provisionally applied. Door/window state, HP, stun, inventory, Aim, cultivation progress, another player's location, and all other effects remain visible and Report-eligible. The complete pre-action world snapshot is retained for adjudication. If no deterministic effect can be computed, the violation is still recorded as a no-effect attempt; the runtime never invents a missing target or item.
 
 The provisional action result and typed input remain public, but the terminal does not announce a Report opportunity and does not expose an internal `report-window` field.
 
@@ -293,7 +320,7 @@ Defaults are applied only when the current actor has `parameterDefaults=on`.
 | `throw` | knife | currently aimed flying knife |
 | `compat` | step | current expected step |
 
-When defaults are off, omission is a rule error; explicit selectors and all alternative surface syntax remain available. Shell convenience such as `log` showing 20 records is not an actor action and remains global.
+When defaults are off, omission is a command error; explicit selectors and all alternative surface syntax remain available. Shell convenience such as `log` showing 20 records is not an actor action and remains global.
 
 ## 12. Report and CALLBACK control flow
 
@@ -304,12 +331,17 @@ If a factual Report succeeds:
 - accidental: rollback, `-1 HP`, `V+1`, restore the original action right if the accused remains eligible;
 - deliberate: rollback, `-2.5 HP`, `V+1`, original action right remains spent.
 
+Rollback restores the complete pre-action world: players, positions, HP, stun, inventories, Aim, structures, ground items, cultivation/compatibility progress, and other game state. On an accused-wins C-class result, the same full rollback occurs first; only the accused's own resulting position may then be reapplied. No other illegal effect may survive.
+
+If the accused already has `V=2`, the violation is resolved at the violating instant: restore the complete snapshot, set `V=3`, disqualify immediately, consume the action, and bypass Report and Point/RPS.
+
 If the next contest winner is entered without Report, the terminal emits `CALLBACK`:
 
 - both intents: rollback, `V+1`, no Report-style HP penalty;
-- accidental: cancel the newly submitted winner and restore the original actor's action right;
-- deliberate: keep the original right spent and accept the newly submitted winner;
-- if accidental reaches `V=3`, the DQ actor cannot regain an action right, so the submitted winner remains effective.
+- the violating action right remains spent, which forcibly skips the violator's corrected turn;
+- the newly submitted next-contest winner receives the current action right if still eligible.
+
+`help` is player-contextual. With an action-right holder, it reads that player's immutable `parameter-defaults` option: enabled help adds legal omission forms and their deterministic bindings; disabled help shows only explicit universal forms. Without a current holder, `help` shows explicit universal forms, the defaults-on/off player groups, and labels omission shortcuts as conditional on the submitted winner.
 
 ## 13. Compatibility and transactions
 
@@ -321,14 +353,54 @@ knife? -> rush? -> pants? -> finish?
 
 Either player may contribute the next expected step after winning. `~`/`refuse` clears progress, enters Standard, and retains that current action right.
 
-Every action and rejected marked move is atomic. Free shell statements are:
+Every action and rejected marked operation is atomic. Free shell statements are:
 
 ```text
-state | me | map | log [N] | undo | language | symbols | defaults | help | quit
+check(...) | state | me | map | log [N] | undo | language | symbols | defaults | help | quit
 ```
 
 `defaults` shows every player's immutable pre-match setting.
 
-## 14. Profile boundary
+`check(action)` simulates against the current action-right holder. `check(A -> action)` supplies a player explicitly and is therefore valid while waiting for a winner. It returns `LEGAL`, `INVALID`, or `VIOLATION`, derived intent, severity, and rollback/preservation consequences. Severity 0 is legal/rejected-marker, 1 is no-effect or self-position-only, 2 is a general provisional world effect, and 3 is the `V=2` immediate-DQ case. Check never changes state, V, turn, or action right and never counts as an action; the input itself remains audit-recorded.
 
-OTL/Core 1.1 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.
+## 14. Complete audit log
+
+Every non-EOF input line is append-only audit data, including blank input, winner submissions, actor actions, `check`, help/meta commands, errors, Report/RPS, CALLBACK-related winner input, and the end-log choice/path. Each operation preserves exact raw and normalized text, prompt/actor context, outcome, action-right consumption, before/after state fingerprints, and related committed event IDs.
+
+At natural match conclusion the terminal asks to show, save, show-and-save, or decline the complete audit. Saved JSONL uses schema `our-town-audit/2.0`, RFC3339 UTC timestamps with exactly six fractional digits, strictly increasing issuance, and match-scoped fixed-width IDs for operations, events, turns, players, and teams. The default filename is `our_town_<match_id>.jsonl`; a supplied destination may be a file or directory.
+
+## 15. OTMAP/1 scenario language
+
+`--scenario FILE` loads a designed endgame; `--scenario-code TEXT` loads the same grammar inline; `--validate-scenario FILE` parses and prints the restored public state without starting play; `--print-scenario-template` emits a commented example.
+
+```ebnf
+scenario       ::= "OTMAP/1" directive* ;
+directive      ::= player | door | window | inventory | ground | aim
+                 | turn | phase | action_right | compat | dog_window ;
+player         ::= "player" NAME (key "=" value)* ;
+inventory      ::= "inventory" PLAYER ["="] item* ;
+ground         ::= "ground" Location ["="] item* ;
+aim            ::= "aim" PLAYER ("none" | selector Location ["via=" Trajectory]) ;
+item           ::= "knife" ["#" ItemId] [":" KnifeMode]
+                 | "gun" ["#" ItemId] ["[" AmmoType ["," AmmoType] "]"]
+                 | "bullet" ["#" ItemId] [":" AmmoType]
+                 | "wand" ["#" ItemId] ;
+```
+
+Supported player keys are `team`, `hp=CURRENT[/INITIAL]`, `loc`, `s`, `m`, `v`, `defaults`, `cult`, `status`, and `last`. Status is `alive`, `dead`, `dq`, or `absent`. World directives accept all public door/window states, turn/phase, exact current action right, compatibility step/last contributor, and a live dog reaction window.
+
+Omitted player state defaults to team=self, HP `4/4`, own interior, S/V/cultivation 0, M=3, defaults on, alive, empty inventory, and no Aim. Omitted world state defaults to turn 1 Standard, closed doors, intact windows, empty ground (no implicit wand), and no current action right/progress/window. Item IDs may be fixed with `#N`; omitted IDs are allocated without colliding with any reserved explicit ID. Gun chamber lists preserve round order and hold at most two rounds.
+
+Because Aim selects an inventory weapon, each player's `inventory` directive must precede that player's non-`none` `aim` directive. Scenario validation rejects an unresolved weapon rather than inventing one.
+
+## 16. Extension surface
+
+An `IActionExtension` may claim one or more non-reserved canonical verbs. All built-in verbs, aliases, meta/report/RPS words, and intent markers are reserved. Commands are normalized first and then routed through the immutable match registry.
+
+Every live action follows the same extension-aware pipeline: ordered read-only pre-action gates, atomic built-in or custom execution, rule/violation classification, snapshot resolution, then failure-isolated read-only observers. `check(...)` runs a copied game through that identical pipeline. An extension command is eligible for `cheat` and accidental violation handling only when it explicitly opts into violation tolerance; its illegal effect must be deterministic and state-model based.
+
+The v1 interface is a statically registered C++ API. Content definitions, scenario directives, localization, bots, UI panels, replay analysis, server policy, achievements, and platform services are intended as separate registries/adapters. A dynamic-library ABI is deliberately deferred until version negotiation, trust, permissions, and process isolation have a concrete design.
+
+## 17. Profile boundary
+
+OTL/Core 1.2 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.

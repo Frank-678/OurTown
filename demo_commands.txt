@@ -1,4 +1,4 @@
-# OTL/1.1 compact live-session examples.
+# OTL/1.2 compact live-session examples.
 # Lines beginning with # are documentation; paste only the other lines.
 
 # In a two-player match, either player may contribute compatibility steps:
@@ -50,3 +50,18 @@ rep B A
 # A marked move is deliberate and is rejected if the same transition is legal:
 A
 ~~>C.roof
+
+# Any included well-formed illegal actor action is accidental; cheat marks deliberate:
+A
+open C
+A
+cheat open C
+
+# Read-only preflight never consumes the action right:
+check(A -> open C)
+check(A -> cheat open C)
+
+# Scenario/endgame files use OTMAP/1. Generate and validate a template with:
+# ./our_town --print-scenario-template > my_endgame.otmap
+# ./our_town --validate-scenario my_endgame.otmap
+# ./our_town --scenario my_endgame.otmap

@@ -1,13 +1,38 @@
-# Our Town C++ Terminal v2.1
+# Our Town C++ Terminal v2.2
 
-C++20 rules engine and interpreter for **Our Town Language (OTL) 1.1**. No third-party dependency is required.
+C++17 rules engine and interpreter for **Our Town Language (OTL) 1.2**. No third-party dependency is required.
 
 ## Build and verify
 
 ```bash
-g++ -std=c++20 -O2 -Wall -Wextra -pedantic our_town.cpp -o our_town
-./our_town --self-test
+cmake -S . -B build -DOT_BUILD_TESTS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
+
+Minimal fallback without CMake:
+
+```bash
+make test
+make our_town
+```
+
+The canonical build compiles `OurTown::Core` (platform-neutral rules/scenario/audit/extensions), `OurTown::Cli` (terminal frontend), the executable, and a separate test target. The tiny `our_town.cpp` remains only as a compatibility amalgamation for one-command builds.
+
+Installed consumers can use stable exported targets:
+
+```cmake
+find_package(OurTown 2.2 REQUIRED)
+target_link_libraries(my_frontend PRIVATE OurTown::Core) # or OurTown::Cli
+```
+
+## Project structure and extension API
+
+Rules are split by feature under `src/game_*.cpp`; terminal responsibilities are split under `src/terminal_*.cpp`; public API headers live under `include/ot/`. Core has no dependency on terminal input/output, so future GUI, server, replay, or platform frontends can share the same simulation.
+
+`IActionExtension` supports strict versioned metadata/dependencies, deterministic priority, collision-checked custom verbs, pre-action rule gates, post-action observers, violation-tolerant commands, custom provisional effects, and `check(...)` parity. See `docs/ARCHITECTURE.md`, `docs/EXTENSIONS.md`, and `CONTRIBUTING.md`.
+
+`examples/bless_extension.cpp` is a complete first-party integration that constructs its own registry and terminal without modifying Core. Build it with `-DOT_BUILD_EXAMPLES=ON`.
 
 ## Start a match
 
@@ -30,7 +55,13 @@ Quick roster:
 - If personal HP is omitted, `--hp` supplies it independently.
 - Without `--agree-all`, quick setup still presents the final term to every player.
 
-## Movement and derived intent
+## Violations and derived intent
+
+After a winner exists, any syntactically valid but illegal state-changing action in Movement/Structures, Items, Cultivation, Combat/Control, or Aim/Fire becomes an `accidental` provisional violation instead of an error. Prefix an included action with `cheat` to derive `deliberate`, for example `cheat open B`.
+
+Malformed input, unresolved parameters, and disabled-default omissions remain errors. A marked action that would be legal is rejected with the action right retained.
+
+Movement also has compact intent-aware forms.
 
 Ordinary syntax:
 
@@ -58,9 +89,11 @@ Marked syntax derives `deliberate`, but is rejected when the underlying movement
 
 The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
 
-- accidental restores the original action right and cancels the submitted new winner;
-- deliberate leaves the original right spent and accepts the new winner;
-- both roll back, add `V+1`, and apply no Report HP penalty.
+- both intents roll back the complete world snapshot, add `V+1`, and apply no Report HP penalty;
+- the violating action right remains spent, forcing that corrected turn to be skipped;
+- the submitted next-contest winner receives the current action right if eligible.
+
+Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. On an accused-wins C-class result, the full snapshot is restored and only the accused's own resulting position may survive. At `V=2`, the next violation immediately rolls back, sets `V=3`, DQs the player, and bypasses Report/RPS.
 
 ## Ordered gunfire
 
@@ -137,6 +170,50 @@ drop all
 
 Use `defaults` to view every player's immutable match setting.
 
+`help` is specialized to the current action-right holder. An `auto` player's help includes the omission forms and their selected defaults; an `explicit` player's help omits those shortcuts and shows only fully parameterized forms. With no current holder, help shows the universal explicit forms.
+
+## Read-only `check(...)`
+
+```text
+check(open B)             # current action-right holder
+check(A -> open B)        # explicit actor, including before winner submission
+```
+
+The result includes legal/invalid/violation status, derived intent, severity 0–3, and rollback/preservation consequences. Check is audit-recorded but never changes state, V, turn, or action right.
+
+## OTMAP/1 scenario/endgame mode
+
+Generate a commented map template, validate it, or open it directly:
+
+```bash
+./our_town --print-scenario-template > my_endgame.otmap
+./our_town --validate-scenario my_endgame.otmap
+./our_town --scenario my_endgame.otmap
+./our_town --scenario-code 'OTMAP/1\nplayer A\nplayer B'
+```
+
+Example:
+
+```text
+OTMAP/1
+player A team=red hp=3/5 loc=tower.3 s=1 v=1 defaults=on cult=2
+player B team=blue
+inventory A = gun#10[normal,ap] knife#11:flying
+ground arena = bullet#20:ap
+aim A #10 B.in via=door
+door B destroyed
+turn 9
+action-right A
+```
+
+Missing player state defaults to HP 4/4, own interior, S/V=0, M=3, defaults on, alive, and no items/Aim. Missing world state defaults to turn 1 Standard, closed doors, intact windows, empty ground (no implicit wand), and no current action right. See `scenario_template.otmap` for the supported directives.
+
+## Complete audit log
+
+Every input line is recorded, including help/check/meta input, errors, winner submissions, actions, Report/RPS, and end-log choices. Each operation stores exact raw and normalized input, strict IDs/timestamps, prompt and actor, outcome, action-right consumption, before/after state fingerprints, and related event IDs.
+
+At match conclusion choose show, save, both, or neither. Saved JSONL uses schema `our-town-audit/2.0`; the default name is `our_town_<match_id>.jsonl`, or enter a file/directory path.
+
 ## Other compact forms
 
 ```text
@@ -153,13 +230,13 @@ ASCII and full-width punctuation are equivalent.
 ## Free shell statements
 
 ```text
-state | me | map | log [N] | undo
+check(...) | state | me | map | log [N] | undo
 language | symbols | defaults | help | quit
 ```
 
 See `LANGUAGE.md` for the normative type system, grammar, normalization, defaults, and CALLBACK flow. See `RULES.md` for game semantics.
 
-## Explicitly inactive in Core v2.1
+## Explicitly inactive in Core v2.2
 
 - Church prayer/random-effect table (`church` remains an ordinary location)
 - Identity/role victory

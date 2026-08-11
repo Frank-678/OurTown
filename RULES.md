@@ -1,4 +1,4 @@
-# Our Town — Core Rules v2.1
+# Our Town — Core Rules v2.2
 
 This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
 
@@ -28,18 +28,26 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 
 Close-the-Door-and-Beat-the-Dog is the only ordinary play rule that checks residential ownership. Every player may otherwise enter, use ladders/roofs, operate legally reachable doors, destroy structures, and attack through any house under the same positional and inventory rules.
 
-## 3. Ordinary versus marked illegal movement
+## 3. Ordinary versus marked illegal operations
 
 Intent is derived exclusively from surface syntax.
 
-- Ordinary forms include `move`, `go`, bare locations, `>`, and `->`.
+- The violation-tolerant set contains state-changing actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire.
+- Ordinary syntax for a well-formed but illegal included action derives `accidental` after a winner/action-right holder exists.
+- Prefixing an included action with `cheat` derives `deliberate`; movement additionally accepts `teleport`, `~~>`, and `~>`.
+- Winner statements, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are not violation-tolerant.
+- Unknown syntax, bad identifiers/parameters, and disabled-default omissions remain errors, restore state, and retain the action right.
+- A `cheat` marker on an otherwise legal action is rejected atomically and retains the action right.
+- Ordinary movement forms include `move`, `go`, bare locations, `>`, and `->`.
 - If an ordinary requested transition is legal, it executes normally.
 - If an ordinary requested transition is illegal, its location effect is provisionally applied and tagged `accidental`.
-- Marked forms include `cheat`, `teleport`, `~~>`, and legacy compact `~>`.
+- Marked movement forms include `cheat`, `teleport`, `~~>`, and legacy compact `~>`.
 - A marked form is legal only when the underlying requested transition is actually illegal; using a marked form for an ordinary legal transition is rejected atomically.
 - A valid marked-illegal transition is provisionally applied and tagged `deliberate`.
 - Players and reporters cannot type or override `a/d` intent.
 - The terminal does not announce Report availability and does not expose the internal eligibility window in `state`.
+
+Every deterministic illegal effect is provisionally applied and remains Report-eligible: doors/windows, HP, stun, items and chambers, Aim, cultivation/compatibility progress, other players' locations, and all other world state. A complete pre-action snapshot is retained. If an effect cannot be determined because a target/item is missing, no state object is invented; a no-effect violation is recorded.
 
 ## 4. Doors and windows
 
@@ -164,6 +172,7 @@ Another winner, another owner action, or a destroyed door expires/prevents the r
 - Ordinary play has no respawn.
 - Every confirmed violation increments the same `V`.
 - `V=3` immediately disqualifies the player without natural death and without dropping inventory.
+- If a player already has `V=2`, the next violation is confirmed at its input instant: all provisional effects roll back, `V` becomes 3, DQ occurs immediately, the action is consumed, and Report/Point/RPS are bypassed.
 - `ABSENT/DQ` is also not natural death.
 
 ## 14. Report
@@ -181,15 +190,16 @@ Point/RPS adjudication:
 
 Reporter wins factual adjudication:
 
-- accidental: rollback, accused `-1 HP`, `V+1`, and restore the original action right if the accused remains eligible;
-- deliberate: rollback, accused `-2.5 HP`, `V+1`, and the original action right remains spent.
+- accidental: complete-world rollback, accused `-1 HP`, `V+1`, and restore the original action right if the accused remains eligible;
+- deliberate: complete-world rollback, accused `-2.5 HP`, `V+1`, and the original action right remains spent.
 
 Accused wins C-class adjudication:
 
 - accused still receives `V+1` but no violation HP penalty;
 - reporter loses `0.5 HP`;
-- illegal changes to another player's state/numbers cannot survive;
-- the confirmed preservable special case remains arbitrary illegal self-position movement.
+- restore the complete pre-action world first;
+- only the accused's own resulting position may then be reapplied;
+- HP, stun, items, Aim, structures, progress, other-player position, and every other illegal effect remain rolled back.
 
 ## 15. No-Report CALLBACK
 
@@ -197,15 +207,14 @@ When the next contest winner is entered while an eligible violation remains, the
 
 Common result:
 
-- rollback the illegal movement;
+- rollback the complete illegal operation/world snapshot;
 - accused `V+1`;
 - no Report-style HP penalty.
 
-Intent-specific action-right result:
+Action-right result for both intents:
 
-- accidental: the just-submitted next winner is cancelled and the original actor receives the restored action right;
-- deliberate: the original right remains spent and the submitted next winner receives the new action right;
-- if accidental `V+1` causes immediate DQ, restoration is impossible and the submitted winner remains effective.
+- the violating action right remains spent, so the corrected violating turn is forcibly skipped;
+- the just-submitted next-contest winner receives the current action right if eligible.
 
 ## 16. 1v1 compatibility
 
@@ -217,8 +226,33 @@ small-knife -> rush-home -> pants -> finish
 
 Either player may contribute the expected next step after winning. A wrong/repeated step is rejected. Refusal clears progress, enters Standard, does not consume the current won right, and lets that winner immediately perform the first Standard action. Completing `finish` ends the opponent's entire life/HP.
 
-## 17. Victory and profile boundary
+## 17. Read-only adjudication tools
+
+`check(action)` uses the current action-right holder; `check(A -> action)` names a player explicitly and works before winner submission. It simulates the exact parser/rule transaction and reports `LEGAL`, `INVALID`, or `VIOLATION`, accidental/deliberate intent, severity 0–3, and rollback/preservation consequences. It never changes state, V, turn, or action right and never counts as an action, though the input remains in the audit trail.
+
+## 18. Complete audit and match conclusion
+
+Every input line is append-only operation data, including blank/meta/help/check input, invalid commands, winner statements, actions, Report/RPS, and end-log choices. Each operation receives a match-scoped fixed-width ID and records exact raw/normalized input, UTC receipt/completion timestamps, prompt/actor context, result, action-right consumption, state fingerprints, and related committed event IDs. Internal facts have separate event IDs.
+
+At match conclusion the terminal asks whether to show, save, show-and-save, or decline the log. JSONL schema `our-town-audit/2.0` uses strict RFC3339 UTC microsecond timestamps and fixed-width match/operation/event/turn/player/team IDs.
+
+## 19. OTMAP/1 scenario mode
+
+Scenario mode restores a designed endgame without replaying earlier turns. It may specify players/teams, current and initial HP, position, S/M/V, defaults, cultivation, status, exact inventories and item IDs, loaded gun chambers, ground piles, Aim and route, doors/windows, phase/turn, compatibility progress, dog window, and current action right.
+
+Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, defaults on, cultivation 0, alive, no inventory, and no Aim. Omitted world values default to turn 1 Standard, closed doors, intact windows, empty ground (including no automatic wand), and no compatibility/dog/action-right state. The loader validates uniqueness, types, item/chamber rules, Aim references, living action holder, and phase constraints before play starts.
+
+## 20. Extensions and platform boundary
+
+- Extensions register versioned metadata, explicit dependencies, deterministic priority, and exclusive custom verbs before a match starts.
+- Registration is atomic. Invalid IDs, incompatible API versions, missing dependencies, duplicate IDs/verbs, and every built-in command or alias are rejected without partly installing the extension.
+- Read-only pre-action gates may add rules to built-in or custom actions. Custom execution runs inside the same world-snapshot transaction as Core actions; post-action observers cannot mutate the committed state and their failures are isolated.
+- A custom verb becomes an accidental/deliberate violation candidate only when its owner explicitly declares it violation-tolerant and supplies any deterministic provisional effect. Otherwise its rule failure is an ordinary rejection.
+- `check(...)`, audit fingerprints, and the match manifest use the same registry and ordering as live execution. The manifest records extension ID, version, API version, and priority.
+- Core contains no terminal, graphics, network, store, achievement, or platform dependency. Those capabilities belong to replaceable frontends/adapters over the same authoritative game model.
+
+## 21. Victory and profile boundary
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.1.
+- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.2.
