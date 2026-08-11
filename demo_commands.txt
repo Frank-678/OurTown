@@ -1,4 +1,4 @@
-# OTL/1.0 compact live-session examples.
+# OTL/1.1 compact live-session examples.
 # Lines beginning with # are documentation; paste only the other lines.
 
 # In a two-player match, either player may contribute compatibility steps:
@@ -25,7 +25,7 @@ A
 A
 knife！
 
-# Default-heavy gun chain:
+# Default-heavy gun chain (actor A must have parameter defaults on):
 A
 +gun
 A
@@ -37,6 +37,16 @@ combine
 A
 load
 A
-aim|gun|C.in|door
+aim|gun|C.in
 A
-gun!
+shoot via door
+
+# Intent is derived from movement syntax; never type a/d:
+A
+->C.roof
+rep B A
+(r|s)
+
+# A marked move is deliberate and is rejected if the same transition is legal:
+A
+~~>C.roof

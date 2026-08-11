@@ -1,9 +1,9 @@
-# Our Town Language (OTL) 1.0
+# Our Town Language — OTL 1.1
 
-## 1. Normative declaration
+OTL is the executable command language of the C++ Core profile. Many surface forms normalize to one small canonical language. Normalization never bypasses rule validation.
 
-```otl
-language OTL version 1.0;
+```text
+language OTL version 1.1;
 profile core;
 report point;
 victory team-elimination;
@@ -12,354 +12,323 @@ identity off;
 ldf-report off;
 ```
 
-OTL is the executable domain-specific language of the Our Town terminal. A surface statement is never executed directly. It is tokenized, normalized to a canonical statement, type-checked, validated against the current game state, and only then committed as one transaction.
-
-The words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are normative.
-
-## 2. Semantic architecture
+## 1. Processing model
 
 ```text
-source text
-  -> punctuation canonicalization
-  -> token sequence
-  -> syntactic desugaring
-  -> contextual default insertion
-  -> canonical command
-  -> static entity/type resolution
-  -> dynamic rule validation
-  -> atomic state transition or rollback
+UTF-8 punctuation canonicalization
+  -> lexical fields
+  -> symbol/alias/object-order recognition
+  -> movement-source derivation
+  -> player-scoped parameter defaults
+  -> canonical action
+  -> atomic rule transaction
 ```
 
-Surface aliases do not define additional game actions. For example, `move B.in`, `B.in move`, `B.in`, and `>B/in` all produce the same canonical command:
+An action either commits completely or restores the full pre-action snapshot. Parse/rule failure never consumes the current action right.
 
-```otl
-move B.inside
-```
+## 2. Lexical layer
 
-## 3. Lexical model
-
-### 3.1 Identifiers
-
-`PLAYER` and `TEAM` are case-insensitive during input resolution but preserve their declared spelling for display. Player names MUST be unique case-insensitively and MUST NOT begin with `@` or contain `:`.
-
-### 3.2 Numbers
-
-`INTEGER` is a non-negative base-10 integer. `NUMBER` is a finite decimal number. Personal initial HP MUST be positive.
-
-### 3.3 Whitespace and field separators
-
-Whitespace separates tokens. `|` and `,` are equivalent field separators outside a compact adjudication expression:
-
-```otl
-aim gun B.inside door
-aim|gun|B.inside|door
-aim,gun,B.inside,door
-```
-
-In `(r|s)`, `|` separates the reporter's and accused's Point/RPS gestures.
-
-### 3.4 Full-width punctuation
-
-The lexer canonicalizes the following full-width characters before parsing:
-
-| Full-width | ASCII | Role |
-|---|---|---|
-| `！` | `!` | execution/fire |
-| `？` | `?` | compatibility proposal |
-| `～` | `~` | reversal/refusal |
-| `｜` | `\|` | field separator |
-| `，` | `,` | field separator |
-| `：` | `:` | qualifier/pair separator |
-| `（ ）` | `( )` | adjudication pair |
-| `＃` | `#` | item identity |
-| `＋` | `+` | acquisition/pickup |
-| `－` | `-` | drop/removal |
-| `＞` | `>` | movement/action flow |
-| `＜` | `<` | pull direction |
-| `＠` | `@` | player identity |
-| `．` | `.` | entity member/location part |
-| `／` | `/` | subtype/path separator |
-
-## 4. Entity and value types
-
-### 4.1 Primitive types
+ASCII and full-width forms are equivalent:
 
 ```text
-Bool      := false | true
-HP        := NUMBER
-Count     := INTEGER
-PlayerId  := PLAYER
-TeamId    := TEAM
-ItemId    := "#" INTEGER
+! ！  ? ？  ~ ～  | ｜  , ，  : ：  ( （  ) ）
+# ＃  + ＋  - －  > ＞  < ＜  @ ＠  . ．  / ／
 ```
 
-### 4.2 Enumerations
+`|` and `,` separate fields outside parentheses. In `(r|s)`, `|` separates the reporter and accused Point gestures.
+
+Identifiers are case-insensitive at resolution time. Exact item IDs use `#N`; players may use `@name`; locations may use `^location`.
+
+## 3. Semantic types
 
 ```text
-Phase       := compatibility | standard
-DoorState   := open | closed | locked | destroyed
-WindowState := intact | destroyed
-KnifeMode   := normal | flying
-AmmoType    := normal | ap
-ItemKind    := knife | gun | bullet | wand
-Intent      := accidental | deliberate
-Throw       := rock | paper | scissors
-LifeState   := alive | dead | disqualified
+PlayerId       := declared player name
+TeamId         := declared fixed team name
+HP             := positive real number
+ItemId         := positive integer
+Location       := house-part | tower-floor | arena | church
+HousePart      := PLAYER.in | PLAYER.out | PLAYER.roof
+TowerFloor     := tower.1 | tower.2 | tower.3
+ItemSelector   := #N | gun[N] | knife[/n|/f] | bullet | ap | wand
+AmmoType       := normal | ap
+KnifeMode      := normal | flying
+Trajectory     := via door | via window
+MovementSource := ordinary | marked
+Intent         := derived(accidental) | derived(deliberate)
+Throw          := rock | paper | scissors
 ```
 
-### 4.3 Records
+`Intent` is internal derived data. It is not a writable command argument.
 
-Conceptually, the engine state contains these records:
+## 4. Runtime records
 
 ```text
+LanguageOptions {
+  parameterDefaults: bool
+}
+
 Player {
-  id: PlayerId,
-  team: TeamId,
-  hp: HP,
-  initialHp: HP,
-  location: Location,
-  stun: Count,
-  stunCap: Count,
-  violations: Count,
-  inventory: List<Item>,
-  aim: Aim?,
-  cultivationCount: Count,
-  life: LifeState
-}
-
-House {
-  owner: PlayerId,
-  door: DoorState,
-  window: WindowState
-}
-
-Item {
-  id: ItemId,
-  kind: ItemKind,
-  knifeMode: KnifeMode?,
-  ammoType: AmmoType?,
-  loaded: List<AmmoType>
+  name, team
+  initialHp, hp
+  location
+  stun, stunCap, violations
+  inventory, aim, cultivationCount
+  alive, disqualified, absent, termsAccepted
+  language: LanguageOptions
 }
 
 Aim {
-  weapon: ItemId,
-  target: Location | Structure,
-  path: door | window | none
+  weaponId, weaponKind
+  targetLocation
+  trajectory?: door | window
 }
 
-Match {
-  players: Map<PlayerId, Player>,
-  houses: Map<PlayerId, House>,
-  ground: Map<Location, List<Item>>,
-  phase: Phase,
-  turn: Count,
-  pendingActionRight: PlayerId?,
-  pendingViolation: Violation?,
-  reportCase: ReportCase?
+PendingViolation {
+  accused
+  intent                 // derived only
+  beforeLocation, afterLocation
+  originalTurn
+}
+
+ReportCase {
+  reporter, accused
+  intent                 // copied from PendingViolation
+  point rounds/results
 }
 ```
 
-Residential ownership is data, but Core rules MUST consult it only for Close-the-Door-and-Beat-the-Dog.
+Each player's language options belong to that player, not to the match. HP is also independent per player.
 
-## 5. Location type
+## 5. Setup language
 
-```ebnf
-location      ::= house_inside | house_outside | house_roof
-                | tower | "arena" | "church" ;
-house_inside ::= PLAYER (".inside" | ".in" | ":inside" | ":in") ;
-house_outside::= PLAYER (".outside" | ".out" | ":outside" | ":out") ;
-house_roof   ::= PLAYER (".roof" | ".r" | ":roof" | ":r") ;
-tower        ::= "tower." FLOOR | "tower:" FLOOR | "t" FLOOR ;
-FLOOR        ::= "1" | "2" | "3" ;
+Interactive setup collects, in order:
+
+1. `N`, `K`, match fallback HP, and team names;
+2. each player's name, team, personal HP, and `parameterDefaults` choice;
+3. the mandatory pre-match term as the final setup step.
+
+Required term:
+
+```text
+Civilized play: I will use the declared language in good faith,
+keep the game civil, and accept public rule adjudication.
 ```
 
-`/` may replace `.` or `:` in compact location spelling. A bare player name used as a location means that player's house interior.
+A player who does not enter `AGREE`/`yes` is created as `ABSENT/DQ` before turn 1.
 
-Canonical forms are `A:inside`, `A:outside`, `A:roof`, and `tower:1..3`.
-
-## 6. Item-selector type
+Quick roster syntax:
 
 ```ebnf
-item_selector ::= ItemId
-                | typed_selector ["[" ordinal "]"] ;
-typed_selector ::= "gun" | "knife" | "knife/n" | "knife/f"
-                 | "normal-knife" | "flying-knife"
-                 | "bullet" | "ammo" | "ap" | "wand" ;
-ordinal       ::= INTEGER ;
+player_spec ::= NAME ":" TEAM [":" HP [":" ("auto" | "explicit")]] ;
+roster      ::= player_spec ("," player_spec)+ ;
 ```
 
-An exact ID resolves exactly one carried item. A typed selector without an ordinal resolves the first matching item in inventory order; `[2]` resolves the second match. Resolution failure is an error, never an implicit acquisition.
+`auto` enables player-scoped parameter defaults; `explicit` disables them. `--agree-all` is the non-interactive declaration that every listed player accepted the term.
 
-## 7. Statements
+## 6. Statements
 
 ```ebnf
-statement       ::= meta_statement | grant_statement | turn_statement
-                  | action | report_statement | point_statement ;
+statement        ::= meta | winner | winner_action | action
+                   | report_statement | point_statement ;
 
-grant_statement ::= PLAYER | "@" PLAYER | ("win" | "grant" | ">>") PLAYER
-                  | ">>" PLAYER ;
+winner           ::= PLAYER | "@" PLAYER | "win" PLAYER
+                   | "grant" PLAYER | ">>" PLAYER ;
 
-turn_statement  ::= (PLAYER | "@" PLAYER | ("win" | "grant") PLAYER)
-                    "->" action ;
+winner_action    ::= winner "->" action ;
 
-report_statement::= "report" PLAYER "on" PLAYER [intent]
-                  | "rep" PLAYER PLAYER [intent]
-                  | "@" PLAYER "!@" PLAYER [":" intent] ;
+report_statement ::= "report" PLAYER "on" PLAYER
+                   | "rep" PLAYER PLAYER
+                   | "@" PLAYER "!@" PLAYER ;
 
-point_statement ::= ("point" | "rps") throw throw
-                  | "(" throw (":" | "|") throw ")" ;
-
-intent           ::= "accidental" | "a" | "deliberate" | "d" ;
-throw            ::= "rock" | "r" | "paper" | "p" | "scissors" | "s" ;
+point_statement  ::= ("point" | "rps") Throw Throw
+                   | "(" Throw (":" | "|") Throw ")" ;
 ```
 
-Report and Point statements are global immediate statements and do not consume an ordinary action right.
+Report is global and consumes no ordinary action right. `report ... accidental`, `report ... deliberate`, `@A!@B:a`, and `@A!@B:d` are rejected because the movement syntax already fixed intent.
 
-## 8. Canonical actions
+## 7. Canonical actions
 
 ```ebnf
-action ::= move | jump | door_action | dog | wake
+action ::= move | marked_move | jump | door_action | dog | wake
          | get | convert | combine | load | drop | pickup | steal
          | cultivate | knife | self | suplex | pull
-         | aim | aim_structure | fire | throw_knife
-         | teleport | compat | refuse ;
+         | aim | fire | throw_knife | compat | refuse ;
 
-move          ::= "move" location ;
+move          ::= "move" Location ;
+marked_move   ::= "marked-move" Location ;
 jump          ::= "jump31" ;
 door_action   ::= ("open" | "close" | "lock") PLAYER ;
 dog           ::= "dog" ;
 wake          ::= "wake" ;
 get           ::= "get" ("knife" | "gun" | "bullet") ;
-convert       ::= "convert" item_selector ;
-combine       ::= "combine" item_selector item_selector ;
-load          ::= "load" item_selector item_selector ;
-drop          ::= "drop" ("all" | item_selector+) ;
+convert       ::= "convert" ItemSelector ;
+combine       ::= "combine" ItemSelector ItemSelector ;
+load          ::= "load" ItemSelector ItemSelector ;
+drop          ::= "drop" ("all" | ItemSelector+) ;
 pickup        ::= "pickup" ;
-steal         ::= "steal" PLAYER item_selector ;
+steal         ::= "steal" PLAYER ItemSelector ;
 cultivate     ::= "cultivate" [KnifeMode] ;
-knife         ::= "knife" item_selector ;
-self          ::= "self" item_selector ;
+knife         ::= "knife" ItemSelector ;
+self          ::= "self" ItemSelector ;
 suplex        ::= "suplex" ;
 pull          ::= "pull" PLAYER ;
-aim           ::= "aim" item_selector location ["via" ("door" | "window")] ;
-aim_structure ::= ("aimdoor" | "aimwindow") item_selector PLAYER ;
-fire          ::= "fire" item_selector [AmmoType] ;
-throw_knife   ::= "throw" item_selector ;
-teleport      ::= "teleport" location Intent ;
+aim           ::= "aim" ItemSelector Location [Trajectory] ;
+fire          ::= "fire" ItemSelector [AmmoType] [Trajectory] ;
+throw_knife   ::= "throw" ItemSelector ;
 compat        ::= "compat" ("small-knife" | "rush-home" | "pants" | "finish") ;
 refuse        ::= "refuse" ;
 ```
 
-The canonical grammar is intentionally smaller than the accepted surface language.
+Direct `aimdoor`/`aimwindow` is not a canonical action. A door or window may only be struck as an entity in a declared interior trajectory.
 
-## 9. Operator semantics
+## 8. Movement source and intent derivation
 
-| Operator | Category | Meaning | Examples |
-|---|---|---|---|
-| `?` | postfix proposal | Submit a classic compatibility step | `knife?`, `rush?` |
-| `!` | execute/fire | Execute a defaultable action or fire a weapon | `knife!`, `gun!`, `!#3`, `!` |
-| `~` | reversal/refusal | Convert a knife, wake, or leave compatibility | `~#3`, `~knife`, `~s`, `~compat`, `~` |
-| `\|` | field separator | Separate action fields; inside `(...)`, separate throws | `aim\|gun\|B.in`, `(r\|s)` |
-| `+` | acquisition | Create an ordinary item, pick up, or steal | `+knife`, `+*`, `+@B/#3` |
-| `-` | drop | Drop selected or all inventory | `-#3`, `-*` |
-| `>` | movement | Move to a location | `>B.in`, `->B.roof` |
-| `<@` | pull | Pull the named player downward | `<@B` |
-| `@` | player sigil | Mark a player reference | `@A`, `@A!@B:d` |
-| `#` | item sigil | Mark an exact item ID | `#12` |
-| `^` | location sigil | Optionally mark a location | `^B/roof` |
-| `/` | subtype/path | Qualify item mode or location part | `knife/f`, `B/in` |
-| `[]` | ordinal | Select the nth item of a type | `gun[2]` |
-
-### 9.1 `?` disambiguation
-
-`?` alone is shell help. A postfix `?` on `knife`, `rush`, `pants`, or `finish` is a compatibility proposal. No other action is silently converted into compatibility.
-
-### 9.2 `!` disambiguation
-
-- `knife!` means canonical `knife <default-normal-knife>`.
-- `<item>!`, `!<item>`, or `!` means canonical `fire ...`.
-- `!*` means `suplex`.
-- `!!door` means `dog`.
-
-### 9.3 `~` disambiguation
-
-- `~knife`, `knife~`, and `~#id` mean `convert`.
-- `~s` means `wake`.
-- `~`, `~compat`, and `compat~` mean `refuse`.
-- `~>location` is the compact spelling of the explicitly illegal strategic self-teleport; it is provisional and opens the Report window.
-
-## 10. Word order and aliases
-
-The following families normalize identically:
+Ordinary surface family:
 
 ```text
-move B.in | mv B.in | go B.in | move to B.in | B.in move | B.in
-open B | o B | door B open | B door open | B open door
-aim gun B.out | gun aim B.out
-fire gun ap | gun fire ap | fire gun with ap | gun!
-convert knife | knife convert | toggle knife | ~knife
-pull B | B pull | drag B | <@B
+move B.in | mv B.in | go B.in | B.in move | B.in | >B.in | ->B.in
 ```
 
-Aliases are lexical sugar. They MUST NOT bypass phase, inventory, geometry, ownership, stun, Aim, or structure validation.
+Marked surface family:
 
-## 11. Contextual defaults
+```text
+cheat B.in | cheat move B.in | cheat -> B.in
+teleport B.in | ~~>B.in | ~>B.in
+```
 
-Defaults are applied after syntax normalization and before rule validation.
+Normalization attaches an immutable source:
 
-| Canonical family | Omitted field | Default |
+| Source | If underlying move is legal | If underlying move is illegal |
 |---|---|---|
-| quick roster | personal HP | `--hp`, independently for that player |
-| `open/close/lock` | house | actor's current inside/outside house |
-| `get` | kind | `knife` |
-| `convert` | knife | first carried knife |
-| `combine` | bullets | first two ordinary unloaded bullets |
-| `load` | gun | first carried gun with chamber capacity |
-| `load` | bullet | first carried unloaded bullet |
-| `drop` | items | all carried items |
-| `steal PLAYER` | item | target's first carried item |
-| first `cultivate` | knife mode | `normal` |
-| `knife/self` | knife | first carried normal knife |
-| `pull` | player | the sole eligible target; error unless unique |
+| ordinary | commit ordinary legal movement | provisionally apply and derive `accidental` |
+| marked | reject atomically; retain action right | provisionally apply and derive `deliberate` |
+
+A marked no-op is rejected. No `a/d` option exists.
+
+The provisional action result and typed input remain public, but the terminal does not announce a Report opportunity and does not expose an internal `report-window` field.
+
+## 9. Bullet trajectories
+
+Interior gunfire must identify one ordered line at Aim or Fire time:
+
+```text
+aim gun B.in via door
+aim gun B.in
+shoot gun ap via door
+shoot via window
+```
+
+The second form stores only the target; its later Fire must supply `via door` or `via window`.
+
+Door line:
+
+```text
+shooter -> B.out player layer -> B.door entity layer -> B.in player layer
+```
+
+Window line:
+
+```text
+shooter -> B.window entity layer -> B.in player layer
+```
+
+Entity existence:
+
+- a closed/locked door is an entity in the door layer;
+- an open/destroyed door is not an entity, but the door trajectory still exists;
+- an intact window is an entity;
+- a destroyed window is not an entity, but the window trajectory still exists.
+
+Normal ammunition hits the first nonempty entity layer and stops. AP hits every entity layer in order. A hit player layer deals exactly `-1 HP` to every living player at that position except the shooter. A struck structure is destroyed. Thus one normal bullet can destroy at most one structure. AP line behavior is identical whether the structure began intact or destroyed.
+
+`aim B.out` attacks only the outside position. It never infers a continuation through the door. This is sufficient for a normal bullet whose intended nearest target is already outside.
+
+## 10. Operators and aliases
+
+| Form | Canonical meaning |
+|---|---|
+| `knife?`, `rush?`, `pants?`, `finish?` | compatibility step |
+| `knife!` | knife attack using a selector/default |
+| `!`, `gun!`, `#3!`, `!#3` | Fire |
+| `~knife`, `~#3` | knife conversion |
+| `~s` | wake |
+| `~`, `~compat` | refuse compatibility |
+| `+knife`, `+gun`, `+bullet` | acquire item |
+| `+*` | pick up ground pile |
+| `+@B/#3` | steal exact item |
+| `-#3`, `-*` | drop selected/all |
+| `<@B` | pull down B |
+| `!*` | Raw suplex |
+| `!!door` | Close-the-Door-and-Beat-the-Dog |
+
+Word-order alternatives remain equivalent:
+
+```text
+door B open | B door open | B open door | open B
+gun aim B.out | aim gun B.out
+gun fire ap | fire gun ap | shoot gun ap
+knife convert | convert knife | ~knife
+B pull | pull B | <@B
+```
+
+## 11. Player-scoped parameter defaults
+
+Defaults are applied only when the current actor has `parameterDefaults=on`.
+
+| Family | Omitted field | Default |
+|---|---|---|
+| `open/close/lock` | house | actor's adjacent house |
+| `get` | item kind | knife |
+| `convert` | knife | first matching knife |
+| `combine` | bullets | first two ordinary bullets |
+| `load` | gun/bullet | first compatible items |
+| `drop` | items | all inventory |
+| `steal PLAYER` | item | target's first item |
+| first `cultivate` | knife mode | normal |
+| `knife/self` | knife | first normal knife |
+| `pull` | player | sole eligible target |
 | `aim LOCATION` | weapon | first gun, otherwise first flying knife |
-| `aimdoor/aimwindow HOUSE` | gun | first carried gun |
-| `fire` | weapon | actor's currently aimed weapon |
-| gun `fire` | ammo | first loaded round |
-| `throw` | knife | actor's currently aimed flying knife |
-| `teleport` | intent | `deliberate` |
-| `compat` | step | current expected compatibility step |
-| `log` | count | `20` |
+| `fire/shoot` | weapon | currently aimed weapon |
+| gun `fire/shoot` | ammo | first loaded round |
+| `throw` | knife | currently aimed flying knife |
+| `compat` | step | current expected step |
 
-Defaults are deterministic. A default that cannot resolve, or requires uniqueness but is ambiguous, produces an error.
+When defaults are off, omission is a rule error; explicit selectors and all alternative surface syntax remain available. Shell convenience such as `log` showing 20 records is not an actor action and remains global.
 
-## 12. Phase and transaction rules
+## 12. Report and CALLBACK control flow
 
-### 12.1 Compatibility phase
+A PendingViolation remains internally eligible for Report until the next contest winner is entered. No runtime reminder is emitted.
 
-A two-player match begins in compatibility. Only the next expected classic step or refusal is accepted. Progress belongs to the joint sequence, so either player may contribute after winning the corresponding ordinary contest.
+If a factual Report succeeds:
 
-### 12.2 Standard phase
+- accidental: rollback, `-1 HP`, `V+1`, restore the original action right if the accused remains eligible;
+- deliberate: rollback, `-2.5 HP`, `V+1`, original action right remains spent.
 
-Ordinary canonical actions are available subject to Core rules. `compat` is not available after the match has entered Standard.
+If the next contest winner is entered without Report, the terminal emits `CALLBACK`:
 
-### 12.3 Atomicity
+- both intents: rollback, `V+1`, no Report-style HP penalty;
+- accidental: cancel the newly submitted winner and restore the original actor's action right;
+- deliberate: keep the original right spent and accept the newly submitted winner;
+- if accidental reaches `V=3`, the DQ actor cannot regain an action right, so the submitted winner remains effective.
 
-Every ordinary action is evaluated against a full pre-action snapshot:
+## 13. Compatibility and transactions
 
-1. parse and normalize;
-2. resolve entities and defaults;
-3. validate all preconditions;
-4. apply effects;
-5. commit and consume the action right.
+A two-present-player match begins in Compatibility. The joint sequence is:
 
-Any exception before commit restores the snapshot. The action right remains available. A free metacommand never changes rule state except explicit administrative `undo`.
+```text
+knife? -> rush? -> pants? -> finish?
+```
 
-## 13. Rule-profile boundary
+Either player may contribute the next expected step after winning. `~`/`refuse` clears progress, enters Standard, and retains that current action right.
 
-OTL/Core 1.0 intentionally has no syntax or runtime semantics for:
+Every action and rejected marked move is atomic. Free shell statements are:
 
-- Church prayer/random-effect tables;
-- identity/role-specific victory;
-- load/defend/fire Report adjudication.
+```text
+state | me | map | log [N] | undo | language | symbols | defaults | help | quit
+```
 
-`church` remains a valid ordinary location. Victory uses public fixed teams. Report uses Point/RPS.
+`defaults` shows every player's immutable pre-match setting.
+
+## 14. Profile boundary
+
+OTL/Core 1.1 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.

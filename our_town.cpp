@@ -32,6 +32,18 @@ enum class Intent { Accidental, Deliberate };
 enum class Phase { Compatibility, Standard };
 enum class Throw { Rock, Paper, Scissors };
 
+struct LanguageOptions {
+    bool parameterDefaults=true;
+};
+
+struct PlayerSeed {
+    string name;
+    string team;
+    double hp=4;
+    LanguageOptions language;
+    bool termsAccepted=true;
+};
+
 static string lower(string s) {
     transform(s.begin(), s.end(), s.begin(), [](unsigned char c){ return (char)tolower(c); });
     return s;
@@ -152,6 +164,9 @@ struct Player {
     int cultivationCount=0;
     bool alive=true;
     bool disqualified=false;
+    bool absent=false;
+    bool termsAccepted=true;
+    LanguageOptions language;
     string lastOwnAction;
 
     bool raw() const { return inventory.empty(); }
@@ -188,6 +203,12 @@ struct ReportCase {
     bool deathMode=false;
 };
 
+struct CallbackResult {
+    string accused;
+    Intent intent=Intent::Accidental;
+    bool restoreOriginalActionRight=false;
+};
+
 struct CompatState {
     int step=0; // 0 small-knife, 1 rush-home, 2 pants, 3 finish
     string lastContributor;
@@ -218,24 +239,30 @@ public:
     DogWindow dogWindow;
     PendingViolation pendingViolation;
     ReportCase reportCase;
+    optional<string> restoredActionRight;
 
     Game() = default;
-    static vector<tuple<string,string,double>> uniformRoster(const vector<pair<string,string>>& roster,double hp){vector<tuple<string,string,double>> out;for(const auto& [name,team]:roster)out.push_back({name,team,hp});return out;}
-    Game(const vector<tuple<string,string,double>>& roster) {
-        for (auto& [name,team,hp]:roster) addHouse(name);
+    static vector<PlayerSeed> uniformRoster(const vector<pair<string,string>>& roster,double hp){vector<PlayerSeed> out;for(const auto& [name,team]:roster)out.push_back({name,team,hp,{},true});return out;}
+    static vector<PlayerSeed> seededRoster(const vector<tuple<string,string,double>>& roster){vector<PlayerSeed> out;for(const auto& [name,team,hp]:roster)out.push_back({name,team,hp,{},true});return out;}
+    Game(const vector<PlayerSeed>& roster) {
+        for (const auto& seed:roster) addHouse(seed.name);
         addTower();
         for (string k: {"arena","church"}) {
             locations[k] = Location{k,LocKind::Open,1,"",0,k};
             ground[k] = {};
         }
-        for (auto& [name,team,hp]:roster) {
-            if(hp<=0)throw RuleError("Every player's initial HP must be positive.");
-            Player p; p.name=name; p.team=team; p.hp=hp; p.initialHp=hp; p.location=inside(name);
-            players[name]=p;
+        for (const auto& seed:roster) {
+            if(seed.hp<=0)throw RuleError("Every player's initial HP must be positive.");
+            Player p; p.name=seed.name; p.team=seed.team; p.hp=seed.hp; p.initialHp=seed.hp; p.location=inside(seed.name);
+            p.language=seed.language;p.termsAccepted=seed.termsAccepted;
+            if(!seed.termsAccepted){p.alive=false;p.disqualified=true;p.absent=true;}
+            players[seed.name]=p;
         }
         ground[tower(3)].push_back(makeItem(ItemKind::Wand));
-        if (roster.size()==2) phase=Phase::Compatibility;
+        int present=0;for(const auto& [_,q]:players)if(q.alive)present++;
+        if (roster.size()==2&&present==2) phase=Phase::Compatibility;
     }
+    Game(const vector<tuple<string,string,double>>& roster):Game(seededRoster(roster)){}
     Game(const vector<pair<string,string>>& roster,double hp=4):Game(uniformRoster(roster,hp)){}
 
     static string inside(const string& h){return h+":inside";}
@@ -273,7 +300,7 @@ public:
     void addTower(){for(int f=1;f<=3;++f){string k=tower(f);locations[k]=Location{k,LocKind::Tower,f,"",f,"tower"};ground[k]={};}}
 
     void requireAlive(Player& q) {
-        if (!q.alive) throw RuleError(q.name + (q.disqualified?" is disqualified.":" is dead."));
+        if (!q.alive) throw RuleError(q.name + (q.absent?" is absent/disqualified.":q.disqualified?" is disqualified.":" is dead."));
     }
     void requireAwake(Player& q) { if(q.stun>0) throw RuleError(q.name+" has S="+to_string(q.stun)+"; this action right can only be used to wake."); }
 
@@ -324,15 +351,18 @@ public:
         q.inventory.erase(it);
     }
 
-    vector<string> damagePosition(const string& attacker, const string& target, double damage=1) {
+    vector<string> damagePositions(const string& attacker,const vector<string>& targets,double damage=1) {
+        set<string> targetSet(targets.begin(),targets.end());
         vector<string> victims;
-        for(auto& [n,q]:players) if(q.alive && q.location==target && n!=attacker) {
+        for(auto& [n,q]:players) if(q.alive && targetSet.count(q.location) && n!=attacker) {
             q.hp -= damage; victims.push_back(n);
             ostringstream o; o<<n<<" took "<<damage<<" position damage -> HP="<<q.hp<<"."; log.push_back(o.str());
             checkDeath(q);
         }
         return victims;
     }
+    vector<string> damagePosition(const string& attacker,const string& target,double damage=1){return damagePositions(attacker,{target},damage);}
+    bool hasDamageablePlayersAt(const string& attacker,const string& target) const {for(const auto& [n,q]:players)if(q.alive&&n!=attacker&&q.location==target)return true;return false;}
 
     void applyStun(Player& q, int d) {
         if(q.stunCap==0){log.push_back(q.name+" has M=0 and is immune to new stun.");return;}
@@ -384,9 +414,18 @@ public:
     void closeDoor(const string& name,const string& h){Player& q=beginAction(name,"close");requireNearDoor(q,h);if(doors[h]!=DoorState::Open)throw RuleError("Only an open door can be closed.");doors[h]=DoorState::Closed;log.push_back(name+" closes "+h+".door.");finishAction(q,"close");}
     void lockDoor(const string& name,const string& h){Player& q=beginAction(name,"lock");requireNearDoor(q,h);if(doors[h]!=DoorState::Closed)throw RuleError("Only a closed door can be locked.");doors[h]=DoorState::Locked;log.push_back(name+" locks "+h+".door.");finishAction(q,"lock");}
 
-    void move(const string& name,const string& dst){
+    void moveImpl(const string& name,const string& dst,optional<Intent> violationIntent){
         Player& q=beginAction(name,"move");
         string src=q.location;
+        if(violationIntent==Intent::Deliberate){
+            if(src==dst)throw RuleError("A marked illegal move must change position.");
+            if(canMove(src,dst))throw RuleError("Marked illegal move rejected: "+src+" -> "+dst+" is an ordinary legal move. Use -> without cheat/~~.");
+            q.location=dst;
+            pendingViolation={true,name,Intent::Deliberate,"self_teleport",src,dst,true,turn};
+            log.push_back(name+": "+src+" ~~> "+dst+".");
+            finishAction(q,"move");
+            return;
+        }
         if(!canMove(src,dst)){
             const auto& s=loc(src);
             const auto& d=loc(dst);
@@ -400,12 +439,22 @@ public:
                 finishAction(q,"move");
                 return;
             }
+            if(violationIntent==Intent::Accidental){
+                q.location=dst;
+                pendingViolation={true,name,Intent::Accidental,"self_teleport",src,dst,true,turn};
+                log.push_back(name+": "+src+" -> "+dst+".");
+                finishAction(q,"move");
+                return;
+            }
             throw RuleError("Illegal one-step move: "+src+" -> "+dst+".");
         }
         q.location=dst;
         log.push_back(name+": "+src+" -> "+dst+".");
         finishAction(q,"move");
     }
+    void move(const string& name,const string& dst){moveImpl(name,dst,nullopt);}
+    void ordinaryMove(const string& name,const string& dst){moveImpl(name,dst,Intent::Accidental);}
+    void deliberateMove(const string& name,const string& dst){moveImpl(name,dst,Intent::Deliberate);}
     void jump31(const string& name){Player& q=beginAction(name,"jump31");if(q.location!=tower(3))throw RuleError("Direct jump31 is only available from tower.3.");q.location=tower(1);q.hp-=1;log.push_back(name+" jumps tower.3 -> tower.1 and loses 1 HP.");finishAction(q,"jump31");}
     void wake(const string& name){Player& q=beginAction(name,"wake",true);if(q.stun<=0)throw RuleError("No stun to wake from.");q.stun--;q.lastOwnAction="wake";log.push_back(name+" wakes once -> S="+to_string(q.stun)+", M="+to_string(q.stunCap)+".");}
 
@@ -450,23 +499,44 @@ public:
         else if(w.kind!=ItemKind::Gun)throw RuleError("Only guns or flying knives can Aim.");
         if(!s.remoteAllowed())throw RuleError("Remote weapons cannot be used from inside a house.");
         if(!remoteGeometry(w.kind,s,d))throw RuleError("Remote geometry is not legal for this weapon.");
-        if(d.kind==LocKind::HouseInside){if(!houseEntryPath(d,w.kind,pen))throw RuleError("Intact door/window blocks this line of fire.");}
+        if(d.kind==LocKind::HouseInside){if(w.kind==ItemKind::Knife&&!houseEntryPath(d,w.kind,pen))throw RuleError("Intact door/window blocks this flying-knife line.");if(w.kind==ItemKind::Gun&&!pen.empty()&&!houseEntryPath(d,w.kind,pen))throw RuleError("Invalid gun trajectory.");}
         else if(!pen.empty()) throw RuleError("via door/window is only valid when aiming at a house interior.");
         q.aim=Aim{w.kind,w.id,target,pen};log.push_back(name+" aims "+w.label()+" at "+target+(pen.empty()?"":" via "+pen)+".");finishAction(q,"aim");
     }
 
-    void aimStructure(const string& name,int gid,const string& h,const string& structure){Player& q=beginAction(name,"aim");Item& g=item(q,gid);if(g.kind!=ItemKind::Gun)throw RuleError("Only a gun can aim directly at a structure.");if(structure!="door"&&structure!="window")throw RuleError("Structure must be door or window.");const auto& s=loc(q.location);if(!s.remoteAllowed())throw RuleError("Remote weapons cannot be used indoors.");if(s.projection=="house:"+h)throw RuleError("Shooter is on the same vertical projection as the target house.");if(structure=="door"&&q.location==outside(h))throw RuleError("At the house outside position, the shooter is too close to remotely shoot that door.");if(structure=="door"&&doors[h]==DoorState::Destroyed)throw RuleError("That door no longer exists.");if(structure=="window"&&windows[h]==WindowState::Destroyed)throw RuleError("That window is already destroyed.");q.aim=Aim{ItemKind::Gun,gid,"@"+structure+":"+h,""};log.push_back(name+" aims gun#"+to_string(gid)+" at "+h+"."+structure+".");finishAction(q,"aim");}
+    void aimStructure(const string&,int,const string&,const string&){throw RuleError("Direct shooter -> door/window fire is forbidden. Aim at X.inside via door/window so the ordered entity line is explicit.");}
 
     void consumeAmmo(Item& g,AmmoType a){auto it=find(g.loaded.begin(),g.loaded.end(),a);if(it==g.loaded.end())throw RuleError("Selected ammunition is not loaded.");g.loaded.erase(it);}
 
     void fireGun(const string& name,int gid,AmmoType ammo){Player& q=beginAction(name,"fire");Item& g=item(q,gid);if(g.kind!=ItemKind::Gun)throw RuleError("Selected item is not a gun.");if(!q.aim||q.aim->weaponId!=gid)throw RuleError("This gun has no valid Aim.");if(find(g.loaded.begin(),g.loaded.end(),ammo)==g.loaded.end())throw RuleError("Selected ammunition is not loaded.");
-        if(q.aim->target.rfind("@door:",0)==0||q.aim->target.rfind("@window:",0)==0){
-            auto pos=q.aim->target.find(':');string st=q.aim->target.substr(1,pos-1),h=q.aim->target.substr(pos+1);const auto& s=loc(q.location);if(!s.remoteAllowed())throw RuleError("Remote weapons cannot be used indoors.");if(s.projection=="house:"+h)throw RuleError("Current shooter position is on the same vertical projection.");if(st=="door"){if(q.location==outside(h))throw RuleError("Too close to shoot this door remotely.");if(doors[h]==DoorState::Destroyed)throw RuleError("Door no longer exists.");}else if(windows[h]==WindowState::Destroyed)throw RuleError("Window is already destroyed.");consumeAmmo(g,ammo);if(st=="door")doors[h]=DoorState::Destroyed;else windows[h]=WindowState::Destroyed;log.push_back(name+" fires "+ammoName(ammo)+" from gun#"+to_string(gid)+" and permanently destroys "+h+"."+st+".");finishAction(q,"fire");return;}
-        const auto& s=loc(q.location);const auto& d=loc(q.aim->target);if(!s.remoteAllowed()||s.key==d.key)throw RuleError("Current environment/face-to-face position forbids remote fire.");if(!remoteGeometry(ItemKind::Gun,s,d))throw RuleError("Gun geometry is no longer legal at fire time.");string pen=q.aim->penetrate;if(d.kind==LocKind::HouseInside){string h=d.house;if(pen=="door"){
-                if(doors[h]!=DoorState::Open&&doors[h]!=DoorState::Destroyed){if(ammo!=AmmoType::AP)throw RuleError("Intact door requires AP for this penetration Aim.");doors[h]=DoorState::Destroyed;log.push_back(h+".door is permanently destroyed by AP penetration.");}
-            }else if(pen=="window"){
-                if(windows[h]!=WindowState::Destroyed){if(ammo!=AmmoType::AP)throw RuleError("Intact window requires AP for this penetration Aim.");windows[h]=WindowState::Destroyed;log.push_back(h+".window is permanently destroyed by AP penetration.");}
-            }else if(!houseEntryPath(d,ItemKind::Gun,"")) throw RuleError("Intact structure now blocks ordinary fire.");}
+        if(q.aim->target.rfind("@door:",0)==0||q.aim->target.rfind("@window:",0)==0)throw RuleError("Direct shooter -> door/window fire is forbidden; declare an interior trajectory via door/window.");
+        const auto& s=loc(q.location);const auto& d=loc(q.aim->target);if(!s.remoteAllowed()||s.key==d.key)throw RuleError("Current environment/face-to-face position forbids remote fire.");if(!remoteGeometry(ItemKind::Gun,s,d))throw RuleError("Gun geometry is no longer legal at fire time.");string pen=q.aim->penetrate;
+        if(d.kind==LocKind::HouseInside&&!pen.empty()){
+            string h=d.house;vector<string> victims;consumeAmmo(g,ammo);
+            if(pen=="door"){
+                string out=outside(h);bool doorEntity=doors[h]==DoorState::Closed||doors[h]==DoorState::Locked;
+                if(ammo==AmmoType::Normal){
+                    if(hasDamageablePlayersAt(name,out))victims=damagePosition(name,out,1);
+                    else if(doorEntity){doors[h]=DoorState::Destroyed;log.push_back(h+".door is the nearest entity and is permanently destroyed; the normal bullet stops.");}
+                    else victims=damagePosition(name,d.key,1);
+                }else{
+                    auto v1=damagePosition(name,out,1);victims.insert(victims.end(),v1.begin(),v1.end());
+                    if(doorEntity){doors[h]=DoorState::Destroyed;log.push_back(h+".door is permanently destroyed by AP penetration.");}
+                    auto v2=damagePosition(name,d.key,1);victims.insert(victims.end(),v2.begin(),v2.end());
+                }
+                log.push_back(name+" fires "+ammoName(ammo)+" from gun#"+to_string(gid)+" along "+out+" -> "+h+".door -> "+d.key+"; hit players ["+join(victims,", ")+"].");finishAction(q,"fire");return;
+            }
+            bool windowEntity=windows[h]==WindowState::Intact;
+            if(ammo==AmmoType::Normal){
+                if(windowEntity){windows[h]=WindowState::Destroyed;log.push_back(h+".window is the nearest entity and is permanently destroyed; the normal bullet stops.");}
+                else victims=damagePosition(name,d.key,1);
+            }else{
+                if(windowEntity){windows[h]=WindowState::Destroyed;log.push_back(h+".window is permanently destroyed by AP penetration.");}
+                victims=damagePosition(name,d.key,1);
+            }
+            log.push_back(name+" fires "+ammoName(ammo)+" from gun#"+to_string(gid)+" along "+h+".window -> "+d.key+"; hit players ["+join(victims,", ")+"].");finishAction(q,"fire");return;
+        }
+        if(d.kind==LocKind::HouseInside) throw RuleError("House-interior bullet fire requires an explicit ordered trajectory: shoot via door or shoot via window.");
         consumeAmmo(g,ammo);auto victims=damagePosition(name,d.key,1);log.push_back(name+" fires "+ammoName(ammo)+" from gun#"+to_string(gid)+" at "+d.key+"; hit ["+join(victims,", ")+"].");finishAction(q,"fire");
     }
 
@@ -474,22 +544,26 @@ public:
 
     void dog(const string& name){Player& q=beginAction(name,"dog");if(!dogWindow.active||dogWindow.owner!=name)throw RuleError("No live Close-the-Door-and-Beat-the-Dog reaction belongs to this player.");string h=dogWindow.house,intr=dogWindow.intruder;if(name!=h)throw RuleError("Only the owner of this house may initiate Close-the-Door-and-Beat-the-Dog.");if(doors[h]==DoorState::Destroyed)throw RuleError("Destroyed door cannot support this reaction.");if(q.location!=inside(h)||p(intr).location!=outside(h))throw RuleError("The house owner must be the inside party and the intruder must be outside.");q.location=outside(h);p(intr).location=inside(h);doors[h]=DoorState::Closed;dogWindow.active=false;log.push_back(name+" uses Close-the-Door-and-Beat-the-Dog: owner -> outside, "+intr+" -> inside, door -> closed (not locked).");finishAction(q,"dog");}
 
-    // Provisional strategic violation: arbitrary illegal self-position teleport.
-    void cheatTeleport(const string& name,const string& dst,Intent intent){Player& q=beginAction(name,"cheat_teleport");string old=q.location;q.location=dst;pendingViolation={true,name,intent,"self_teleport",old,dst,true,turn};log.push_back(name+" provisionally performs illegal strategic self-teleport "+old+" -> "+dst+" (intent="+intentName(intent)+"). Immediate Report window is open until the next ordinary contest.");finishAction(q,"cheat_teleport");}
-
     void rollbackPendingEffect(const PendingViolation& v){if(!v.active)return;if(v.type=="self_teleport"&&players.count(v.accused)){Player& q=players[v.accused];q.location=v.beforeLocation;log.push_back("Illegal self-teleport effect rolled back: "+v.accused+" -> "+v.beforeLocation+".");}}
 
-    void exOfficioIfNeeded(){if(!pendingViolation.active)return;PendingViolation v=pendingViolation;rollbackPendingEffect(v);Player& a=p(v.accused);addViolation(a);log.push_back("D-class/ex-officio correction: factual violation counted; no Report HP penalty.");pendingViolation={};}
+    optional<CallbackResult> exOfficioIfNeeded(){
+        if(!pendingViolation.active)return nullopt;
+        PendingViolation v=pendingViolation;pendingViolation={};rollbackPendingEffect(v);Player& a=p(v.accused);addViolation(a);
+        bool restore=v.intent==Intent::Accidental&&a.alive;if(restore)turn=v.turn;
+        string rightRule=v.intent==Intent::Deliberate?"remains spent.":restore?"is restored.":"cannot be restored because the player is no longer eligible.";
+        log.push_back("CALLBACK "+intentName(v.intent)+": factual violation counted; no Report HP penalty; original action right "+rightRule);
+        return CallbackResult{v.accused,v.intent,restore};
+    }
 
     void falseReport(const string& reporter,const string& accused){Player& r=p(reporter);requireAlive(r);r.hp-=0.5;log.push_back("False Report by "+reporter+" against "+accused+": reporter loses 0.5 HP; this is not a violation.");checkDeath(r);}
 
-    void report(const string& reporter,const string& accused,optional<Intent> claimed){
+    void report(const string& reporter,const string& accused){
         if(reportCase.active) throw RuleError("A Report adjudication is already active.");
         Player& r=p(reporter);
         requireAlive(r);
         if(!players.count(accused)) throw RuleError("Unknown accused player.");
         if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(reporter,accused);return;}
-        Intent in=claimed.value_or(pendingViolation.intent);
+        Intent in=pendingViolation.intent;
         reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};
         pendingViolation={};
         log.push_back(reporter+" Reports "+accused+". Point/RPS adjudication begins (intent="+intentName(in)+").");
@@ -498,7 +572,7 @@ public:
     static int rps(Throw a,Throw b){if(a==b)return 0;if((a==Throw::Rock&&b==Throw::Scissors)||(a==Throw::Paper&&b==Throw::Rock)||(a==Throw::Scissors&&b==Throw::Paper))return 1;return -1;}
 
     void resolveReport(bool reporterWon){ReportCase c=reportCase;reportCase={};Player& rep=p(c.reporter);Player& acc=p(c.accused);
-        if(reporterWon){rollbackPendingEffect(c.violation);addViolation(acc);if(acc.alive){double penalty=c.intent==Intent::Accidental?1.0:2.5;acc.hp-=penalty;ostringstream o;o<<"Reporter wins factual adjudication: "<<c.accused<<" loses "<<penalty<<" HP; original action right remains spent.";log.push_back(o.str());checkDeath(acc);} }
+        if(reporterWon){rollbackPendingEffect(c.violation);addViolation(acc);if(acc.alive){double penalty=c.intent==Intent::Accidental?1.0:2.5;acc.hp-=penalty;ostringstream o;o<<"Reporter wins factual adjudication: "<<c.accused<<" loses "<<penalty<<" HP; original action right "<<(c.intent==Intent::Accidental?"is restored.":"remains spent.");log.push_back(o.str());checkDeath(acc);}if(c.intent==Intent::Accidental&&acc.alive){restoredActionRight=acc.name;turn=c.violation.turn;} }
         else {addViolation(acc);if(rep.alive){rep.hp-=0.5;log.push_back("Accused wins C-class adjudication: accused gets no violation HP penalty; reporter loses 0.5 HP.");checkDeath(rep);}if(c.violation.canPreserveIfAccusedWins){log.push_back("Confirmed preservable C-class special case: illegal self-position teleport remains in effect.");}else rollbackPendingEffect(c.violation);}
     }
 
@@ -548,11 +622,10 @@ public:
 
     string publicState() const {
         ostringstream o;o<<"\n=== OUR TOWN | turn "<<turn<<" | phase "<<(phase==Phase::Compatibility?"compatibility":"standard")<<" ===\n";
-        for(auto& [n,q]:players){o<<left<<setw(10)<<n<<" team="<<setw(10)<<q.team<<" "<<(q.alive?"ALIVE":q.disqualified?"DQ":"DEAD")<<" HP="<<q.hp<<"/"<<q.initialHp<<" loc="<<q.location<<" S="<<q.stun<<" M="<<q.stunCap<<" V="<<q.violations<<" Raw="<<(q.raw()?"yes":"no")<<" cult="<<q.cultivationCount<<" Aim="<<aimText(q)<<" inv=[";for(size_t i=0;i<q.inventory.size();++i){if(i)o<<", ";o<<q.inventory[i].label();}o<<"]\n";}
+        for(auto& [n,q]:players){o<<left<<setw(10)<<n<<" team="<<setw(10)<<q.team<<" "<<(q.alive?"ALIVE":q.absent?"ABSENT/DQ":q.disqualified?"DQ":"DEAD")<<" HP="<<q.hp<<"/"<<q.initialHp<<" loc="<<q.location<<" S="<<q.stun<<" M="<<q.stunCap<<" V="<<q.violations<<" defaults="<<(q.language.parameterDefaults?"on":"off")<<" Raw="<<(q.raw()?"yes":"no")<<" cult="<<q.cultivationCount<<" Aim="<<aimText(q)<<" inv=[";for(size_t i=0;i<q.inventory.size();++i){if(i)o<<", ";o<<q.inventory[i].label();}o<<"]\n";}
         o<<"-- structures --\n";for(auto& [h,d]:doors)o<<h<<": door="<<doorName(d)<<" window="<<windowName(windows.at(h))<<"\n";
         o<<"-- ground items --\n";bool any=false;for(auto& [k,v]:ground)if(!v.empty()){any=true;o<<k<<": [";for(size_t i=0;i<v.size();++i){if(i)o<<", ";o<<v[i].label();}o<<"]\n";}if(!any)o<<"none\n";
         if(dogWindow.active)o<<"dog-window: owner="<<dogWindow.owner<<" intruder="<<dogWindow.intruder<<" house="<<dogWindow.house<<"\n";
-        if(pendingViolation.active)o<<"report-window: accused="<<pendingViolation.accused<<" type="<<pendingViolation.type<<" intent="<<intentName(pendingViolation.intent)<<"\n";
         if(reportCase.active)o<<"report-case: reporter="<<reportCase.reporter<<" accused="<<reportCase.accused<<" rounds="<<reportCase.rounds<<" death-mode="<<(reportCase.deathMode?"yes":"no")<<"\n";
         return o.str();
     }
@@ -606,8 +679,6 @@ public:
         throw RuleError("Unknown location: "+t+". Use 'map'.");
     }
 
-    static optional<Intent> parseIntentMaybe(string t){t=lower(t);if(t=="a"||t=="acc"||t=="accidental"||t=="unfamiliar"||t=="mistake")return Intent::Accidental;if(t=="d"||t=="delib"||t=="deliberate"||t=="intentional")return Intent::Deliberate;return nullopt;}
-    static Intent parseIntent(string t){auto x=parseIntentMaybe(t);if(!x)throw RuleError("Intent must be accidental|a or deliberate|d.");return *x;}
     static AmmoType parseAmmo(string t){t=lower(t);if(t=="n"||t=="normal"||t=="std")return AmmoType::Normal;if(t=="ap"||t=="armor-piercing"||t=="piercing")return AmmoType::AP;throw RuleError("Ammo must be normal|n or ap.");}
     static KnifeMode parseKnifeMode(string t){t=lower(t);if(t=="n"||t=="normal")return KnifeMode::Normal;if(t=="f"||t=="fly"||t=="flying")return KnifeMode::Flying;throw RuleError("Knife mode must be normal|n or flying|f.");}
     static Throw parseThrow(string t){t=lower(t);if(!t.empty()&&t[0]=='\'')t=t.substr(1);if(t=="r"||t=="rock")return Throw::Rock;if(t=="p"||t=="paper")return Throw::Paper;if(t=="s"||t=="scissors"||t=="scissor")return Throw::Scissors;throw RuleError("Throw must be rock/r, paper/p, or scissors/s.");}
@@ -650,6 +721,11 @@ public:
         return candidates.front();
     }
 
+    void requireParameterDefaults(const string& actor,const string& omitted) const {
+        if(!game.p(actor).language.parameterDefaults)
+            throw RuleError(actor+" disabled parameter defaults; explicitly provide "+omitted+".");
+    }
+
     static bool isCompatWord(const string& t){string x=lower(t);return x=="knife"||x=="smallknife"||x=="small-knife"||x=="rush"||x=="rushhome"||x=="rush-home"||x=="pants"||x=="finish";}
     static string compatWord(string t){t=lower(t);if(t=="knife"||t=="smallknife")return "small-knife";if(t=="rush"||t=="rushhome")return "rush-home";return t;}
 
@@ -662,7 +738,7 @@ public:
         // Postfix ? is the compatibility-proposal operator.
         if(parts.size()==1&&!c.empty()&&c.back()=='?'){
             string base=c.substr(0,c.size()-1);
-            if(base=="compat"||base=="cs")base=game.compatExpected();
+            if(base=="compat"||base=="cs")return {"compat",{}};
             if(!isCompatWord(base))throw RuleError("Postfix ? proposes a compatibility step: knife? | rush? | pants? | finish?.");
             return {"compat",{compatWord(base)}};
         }
@@ -689,7 +765,8 @@ public:
         if(c=="~knife"||c=="knife~")return {"convert",{"knife"}};
         if(c=="~s")return {"wake",{}};
         if(c=="~"||c=="~compat"||c=="compat~")return {"refuse",{}};
-        if(c.rfind("~>",0)==0){vector<string> a;if(c.size()>2)a.push_back(parts[0].substr(2));for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"teleport",a};}
+        if(c.rfind("~~>",0)==0){vector<string> a;if(c.size()>3)a.push_back(parts[0].substr(3));for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"marked-move",a};}
+        if(c.rfind("~>",0)==0){vector<string> a;if(c.size()>2)a.push_back(parts[0].substr(2));for(size_t i=1;i<parts.size();++i)a.push_back(parts[i]);return {"marked-move",a};}
         if(c=="-#*"||c=="-*")return {"drop",{"all"}};
         if(c[0]=='-'&&c.size()>1)return {"symbolic-drop",parts};
         if(c=="!*")return {"suplex",{}};
@@ -730,14 +807,13 @@ public:
         if(c=="move"&&!args.empty()&&lower(args[0])=="to")args.erase(args.begin());
         if(c=="aim"&&args.size()>=2&&lower(args[1])=="at")args.erase(args.begin()+1);
         if(c=="fire"&&args.size()>=2&&lower(args[1])=="with")args.erase(args.begin()+1);
-        if(c=="compat"&&args.empty())args.push_back(game.compatExpected());
         if(c=="compat"&&!args.empty())args[0]=compatWord(args[0]);
         return {c,args};
     }
 
     void printHelp() const {
         cout << R"HELP(
-=== Our Town Language OTL/1.0 ===
+=== Our Town Language OTL/1.1 ===
 Every accepted surface form is normalized to one canonical action before rules execute.
 ASCII and full-width ！ ？ ～ ｜ ， ： （ ） ＃ ＋ － ＞ ＜ ＠ are equivalent.
 
@@ -752,7 +828,8 @@ Core symbols
   |  field separator: aim|gun|B.in|door
   +  acquire/pick: +knife | +gun | +bullet | +* | +@B/#12
   -  drop: -#12 | -knife | -*
-  >  move: >B.in | ->B.in
+  >  ordinary move: >B.in | ->B.in (illegal result derives accidental)
+  ~~> marked illegal move: ~~>B.in | ~>B.in | cheat B.in (derives deliberate)
   @/#/^  player / item / location sigils
 
 Movement and structures
@@ -781,15 +858,21 @@ Combat and control
 
 Aim and fire
   aim [weapon] B.in [via door|window]
-  aimdoor [gun] B | aimwindow [gun] B
+  shoot [weapon] [normal|ap] via door|window
   fire [aimed-weapon] [normal|ap] | ! | gun! | #12!
   throw [aimed-flying-knife]
+  Direct shooter -> door/window fire is rejected.
+  Door line: shooter -> X.out people -> X.door -> X.in people.
+  Window line: shooter -> X.window -> X.in people.
+  Normal stops at the nearest nonempty entity layer; AP hits every layer.
 
 Cultivation / violation / Report
   cultivate [normal|flying]        (first omitted choice defaults to normal)
-  teleport B.roof [deliberate] | ~>B.roof
-  report A on B [intent] | rep A B [intent] | @A!@B:d
+  cheat B.roof | teleport B.roof | ~~>B.roof | ~>B.roof
+  report A on B | rep A B | @A!@B
   point r s | rps rock scissors | (r:s)
+  Intent cannot be typed: ordinary syntax derives accidental; marked syntax derives deliberate.
+  Report availability is never announced. Entering the next contest winner triggers CALLBACK.
 
 1v1 compatibility
   knife? -> rush? -> pants? -> finish?
@@ -798,6 +881,7 @@ Cultivation / violation / Report
 
 Free shell statements
   state | me | map | log [20] | undo | language | symbols | defaults | help | quit
+  'defaults' shows each player's immutable pre-match parameter-default setting.
 
 Inactive by explicit design in this profile: Church prayer table, identity victory,
 and load/defend/fire Report. Church remains an ordinary map location.
@@ -806,7 +890,7 @@ and load/defend/fire Report. Church remains an ordinary map location.
     }
 
     void printLanguage() const {
-        cout<<"language OTL version 1.0; profile core; report point; victory team-elimination; "
+        cout<<"language OTL version 1.1; profile core; report point; victory team-elimination; "
               "church ordinary-location; identity off; ldf-report off;\n";
         cout<<"pipeline: Unicode punctuation -> tokens -> aliases/object-order -> defaults -> canonical action -> rule transaction.\n";
     }
@@ -815,6 +899,7 @@ and load/defend/fire Report. Church remains an ordinary map location.
         cout<<"Locations:\n  tower.1 / tower.2 / tower.3 / arena / church\n";
         for(auto& [h,p]:game.players)cout<<"  "<<h<<".in / "<<h<<".out / "<<h<<".roof  (also "<<h<<":inside etc.)\n";
     }
+    void printDefaultSettings() const {cout<<"Per-player parameter defaults:\n";for(const auto& [name,q]:game.players)cout<<"  "<<name<<" = "<<(q.language.parameterDefaults?"on":"off")<<"\n";}
     void printMe(const string& a) const {cout<<game.p(a).name<<" => "<<game.publicState();}
     void printLog(int n=20) const {int s=max(0,(int)game.log.size()-n);for(int i=s;i<(int)game.log.size();++i)cout<<"  ["<<i+1<<"] "<<game.log[i]<<"\n";}
 
@@ -822,7 +907,8 @@ and load/defend/fire Report. Church remains an ordinary map location.
         if(parts.empty()) return true;
         string c=lower(parts[0]);
         if(c=="help"||c=="?"||c==":help"){printHelp();return true;}
-        if(c=="language"||c=="lang"||c=="syntax"||c=="grammar"||c=="symbols"||c=="defaults"||c=="rules"){printLanguage();cout<<"Use 'help' for the executable surface forms; LANGUAGE.md contains the normative grammar and type system.\n";return true;}
+        if(c=="defaults"){printDefaultSettings();return true;}
+        if(c=="language"||c=="lang"||c=="syntax"||c=="grammar"||c=="symbols"||c=="rules"){printLanguage();cout<<"Use 'help' for the executable surface forms; LANGUAGE.md contains the normative grammar and type system.\n";return true;}
         if(c=="state"||c=="status"||c==":state"){cout<<game.publicState();return true;}
         if(c=="map"||c=="locations"){printMap();return true;}
         if(c=="log"||c==":log"){int n=20;if(parts.size()>1)n=stoi(parts[1]);printLog(n);return true;}
@@ -834,8 +920,17 @@ and load/defend/fire Report. Church remains an ordinary map location.
 
     bool grant(const string& actor) {
         string a=resolvePlayer(actor);if(!game.p(a).alive)throw RuleError(a+" cannot receive an action right because they are not alive.");
-        // Report standing expires when the next ordinary contest begins.
-        if(game.pendingViolation.active) game.exOfficioIfNeeded();
+        size_t callbackLog=game.log.size();
+        auto callback=game.exOfficioIfNeeded();
+        if(callback){
+            cout<<"CALLBACK:\n";
+            for(size_t i=callbackLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
+            if(callback->restoreOriginalActionRight){
+                actionActor=callback->accused;
+                cout<<"Action right CALLBACK -> "<<callback->accused<<". Submitted next-contest winner "<<a<<" is not applied.\n";
+                return false;
+            }
+        }
         if(!game.p(a).alive) throw RuleError(a+" became ineligible during ex-officio correction and cannot receive this action right.");
         if(game.dogWindow.active && game.dogWindow.owner!=a) {
             game.log.push_back("Close-the-Door-and-Beat-the-Dog window expired because the next contest was won by "+a+".");game.dogWindow.active=false;
@@ -855,22 +950,24 @@ and load/defend/fire Report. Church remains an ordinary map location.
             if(game.phase==Phase::Compatibility && c!="compat" && c!="cs" && c!="refuse")
                 throw RuleError("Classic 1v1 compatibility is active. Use knife? | rush? | pants? | finish?, or ~ to refuse.");
 
-            if(c=="move"){if(parts.size()!=2)throw RuleError("Usage: move <location>");game.move(actor,resolveLocation(parts[1]));}
+            if(c=="move"){if(parts.size()!=2)throw RuleError("Usage: move <location>");game.ordinaryMove(actor,resolveLocation(parts[1]));}
             else if(c=="jump31"){if(parts.size()!=1)throw RuleError("jump31 takes no argument.");game.jump31(actor);}
             else if(c=="open"||c=="close"||c=="lock"){
                 if(parts.size()>2)throw RuleError(c+" accepts at most one house.");
+                if(parts.size()==1)requireParameterDefaults(actor,"the house");
                 string h=parts.size()==2?resolveHouse(parts[1]):adjacentHouse(actor);
                 if(c=="open")game.openDoor(actor,h);else if(c=="close")game.closeDoor(actor,h);else game.lockDoor(actor,h);
             }
             else if(c=="dog")game.dog(actor);
             else if(c=="wake")game.wake(actor);
             else if(c=="get"){
+                if(parts.size()==1)requireParameterDefaults(actor,"the item kind");
                 string x=parts.size()>1?lower(parts[1]):"knife";if(parts.size()>2)throw RuleError("Usage: get [knife|gun|bullet]");if(!x.empty()&&x[0]=='#')x=x.substr(1);
                 if(x=="knife"||x=="k")game.getKnife(actor);else if(x=="gun"||x=="g")game.getGun(actor);else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);else throw RuleError("get supports knife, gun, bullet.");
             }
-            else if(c=="convert"){if(parts.size()>2)throw RuleError("Usage: convert [knife]");string selector=parts.size()==2?parts[1]:"knife";game.convertKnife(actor,resolveItem(actor,selector,ItemKind::Knife));}
+            else if(c=="convert"){if(parts.size()>2)throw RuleError("Usage: convert [knife]");if(parts.size()==1)requireParameterDefaults(actor,"the knife selector");string selector=parts.size()==2?parts[1]:"knife";game.convertKnife(actor,resolveItem(actor,selector,ItemKind::Knife));}
             else if(c=="combine"){
-                int a,b;if(parts.size()==1){auto ids=firstItems(actor,ItemKind::Bullet,2,nullopt,AmmoType::Normal);a=ids[0];b=ids[1];}
+                int a,b;if(parts.size()==1){requireParameterDefaults(actor,"two ordinary bullet selectors");auto ids=firstItems(actor,ItemKind::Bullet,2,nullopt,AmmoType::Normal);a=ids[0];b=ids[1];}
                 else if(parts.size()==3){a=resolveItem(actor,parts[1],ItemKind::Bullet,nullopt,AmmoType::Normal);b=resolveItem(actor,parts[2],ItemKind::Bullet,nullopt,AmmoType::Normal);}
                 else throw RuleError("Usage: combine [ordinary-bullet ordinary-bullet]");
                 game.combineAP(actor,a,b);
@@ -878,13 +975,14 @@ and load/defend/fire Report. Church remains an ordinary map location.
             else if(c=="load"){
                 int gid=0,bid=0;
                 auto defaultGun=[&](){for(const auto& x:game.p(actor).inventory)if(x.kind==ItemKind::Gun&&x.loaded.size()<2)return x.id;throw RuleError("No carried gun with chamber capacity is available.");};
-                if(parts.size()==1){gid=defaultGun();bid=resolveItem(actor,"bullet",ItemKind::Bullet);}
-                else if(parts.size()==2){bool isGun=true;try{gid=resolveItem(actor,parts[1],ItemKind::Gun);}catch(const RuleError&){isGun=false;}if(isGun)bid=resolveItem(actor,"bullet",ItemKind::Bullet);else{bid=resolveItem(actor,parts[1],ItemKind::Bullet);gid=defaultGun();}}
+                if(parts.size()==1){requireParameterDefaults(actor,"the gun and bullet selectors");gid=defaultGun();bid=resolveItem(actor,"bullet",ItemKind::Bullet);}
+                else if(parts.size()==2){requireParameterDefaults(actor,"the omitted gun or bullet selector");bool isGun=true;try{gid=resolveItem(actor,parts[1],ItemKind::Gun);}catch(const RuleError&){isGun=false;}if(isGun)bid=resolveItem(actor,"bullet",ItemKind::Bullet);else{bid=resolveItem(actor,parts[1],ItemKind::Bullet);gid=defaultGun();}}
                 else if(parts.size()==3){gid=resolveItem(actor,parts[1],ItemKind::Gun);bid=resolveItem(actor,parts[2],ItemKind::Bullet);}
                 else throw RuleError("Usage: load [gun] [bullet]");
                 game.loadGun(actor,gid,bid);
             }
             else if(c=="drop"||c=="symbolic-drop"){
+                if(parts.size()==1)requireParameterDefaults(actor,"all or explicit item selectors");
                 vector<int> ids;bool all=parts.size()==1||(parts.size()>1&&(lower(parts[1])=="all"||parts[1]=="*"));
                 if(all){for(const auto& x:game.p(actor).inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string t=parts[i];if(!t.empty()&&t[0]=='-')t=t.substr(1);ids.push_back(resolveItem(actor,t));}game.dropItems(actor,ids);
             }
@@ -892,22 +990,22 @@ and load/defend/fire Report. Church remains an ordinary map location.
             else if(c=="steal"){
                 if(parts.size()<2||parts.size()>3)throw RuleError("Usage: steal <player> [item]");
                 string target=resolvePlayer(parts[1]);int id;
-                if(parts.size()==3)id=resolveItem(target,parts[2]);else{if(game.p(target).inventory.empty())throw RuleError("Target carries no item.");id=game.p(target).inventory.front().id;}game.steal(actor,target,id);
+                if(parts.size()==3)id=resolveItem(target,parts[2]);else{requireParameterDefaults(actor,"the item selector");if(game.p(target).inventory.empty())throw RuleError("Target carries no item.");id=game.p(target).inventory.front().id;}game.steal(actor,target,id);
             }
             else if(c=="symbolic-steal"){
-                string z=parts.at(1);auto slash=z.find('/');if(slash==string::npos)throw RuleError("Symbolic steal: +@B/#12");string target=resolvePlayer(z.substr(2,slash-2));string it=z.substr(slash+1);if(it.empty()&&game.p(target).inventory.empty())throw RuleError("Target carries no item.");int id=it.empty()?game.p(target).inventory.front().id:resolveItem(target,it);game.steal(actor,target,id);
+                string z=parts.at(1);auto slash=z.find('/');if(slash==string::npos)throw RuleError("Symbolic steal: +@B/#12");string target=resolvePlayer(z.substr(2,slash-2));string it=z.substr(slash+1);if(it.empty()){requireParameterDefaults(actor,"the item selector");if(game.p(target).inventory.empty())throw RuleError("Target carries no item.");}int id=it.empty()?game.p(target).inventory.front().id:resolveItem(target,it);game.steal(actor,target,id);
             }
             else if(c=="cultivate"){
-                optional<KnifeMode> m;if(parts.size()>2)throw RuleError("Usage: cultivate [normal|flying]");if(parts.size()==2)m=parseKnifeMode(parts[1]);else if(game.p(actor).cultivationCount==0)m=KnifeMode::Normal;game.cultivate(actor,m);
+                optional<KnifeMode> m;if(parts.size()>2)throw RuleError("Usage: cultivate [normal|flying]");if(parts.size()==2)m=parseKnifeMode(parts[1]);else if(game.p(actor).cultivationCount==0){requireParameterDefaults(actor,"normal or flying for first cultivation");m=KnifeMode::Normal;}game.cultivate(actor,m);
             }
-            else if(c=="knife"){if(parts.size()>2)throw RuleError("Usage: knife [normal-knife]");string s=parts.size()==2?parts[1]:"knife/n";game.knifeAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
-            else if(c=="self"){if(parts.size()>2)throw RuleError("Usage: self [normal-knife]");string s=parts.size()==2?parts[1]:"knife/n";game.selfAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
+            else if(c=="knife"){if(parts.size()>2)throw RuleError("Usage: knife [normal-knife]");if(parts.size()==1)requireParameterDefaults(actor,"the normal-knife selector");string s=parts.size()==2?parts[1]:"knife/n";game.knifeAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
+            else if(c=="self"){if(parts.size()>2)throw RuleError("Usage: self [normal-knife]");if(parts.size()==1)requireParameterDefaults(actor,"the normal-knife selector");string s=parts.size()==2?parts[1]:"knife/n";game.selfAttack(actor,resolveItem(actor,s,ItemKind::Knife,KnifeMode::Normal));}
             else if(c=="suplex")game.suplex(actor);
-            else if(c=="pull"){if(parts.size()>2)throw RuleError("Usage: pull [player]");string target=parts.size()==2?resolvePlayer(parts[1]):defaultPullTarget(actor);game.pullDown(actor,target);}
+            else if(c=="pull"){if(parts.size()>2)throw RuleError("Usage: pull [player]");if(parts.size()==1)requireParameterDefaults(actor,"the target player");string target=parts.size()==2?resolvePlayer(parts[1]):defaultPullTarget(actor);game.pullDown(actor,target);}
             else if(c=="aim"){
                 if(parts.size()<2)throw RuleError("Usage: aim [weapon] <location> [via door|window]");
                 int id;string targetToken;size_t extra;bool firstIsLocation=true;try{resolveLocation(parts[1]);}catch(const RuleError&){firstIsLocation=false;}
-                if(firstIsLocation){targetToken=parts[1];extra=2;try{id=resolveItem(actor,"gun",ItemKind::Gun);}catch(const RuleError&){id=resolveItem(actor,"knife/f",ItemKind::Knife,KnifeMode::Flying);}}
+                if(firstIsLocation){requireParameterDefaults(actor,"the weapon selector");targetToken=parts[1];extra=2;try{id=resolveItem(actor,"gun",ItemKind::Gun);}catch(const RuleError&){id=resolveItem(actor,"knife/f",ItemKind::Knife,KnifeMode::Flying);}}
                 else{if(parts.size()<3)throw RuleError("Explicit weapon requires a target location.");id=resolveItem(actor,parts[1]);targetToken=parts[2];extra=3;}
                 string pen;if(parts.size()>extra){if(lower(parts[extra])=="via"&&parts.size()>extra+1)pen=lower(parts[extra+1]);else pen=lower(parts[extra]);}
                 if(!pen.empty()&&pen!="door"&&pen!="window")throw RuleError("Penetration path must be door or window.");
@@ -915,17 +1013,32 @@ and load/defend/fire Report. Church remains an ordinary map location.
             }
             else if(c=="aimdoor"||c=="aimwindow"){
                 if(parts.size()<2||parts.size()>3)throw RuleError("Usage: "+c+" [gun] <house>");
-                int gid;string h;if(parts.size()==2){gid=resolveItem(actor,"gun",ItemKind::Gun);h=resolveHouse(parts[1]);}else{gid=resolveItem(actor,parts[1],ItemKind::Gun);h=resolveHouse(parts[2]);}game.aimStructure(actor,gid,h,c=="aimdoor"?"door":"window");
+                int gid;string h;if(parts.size()==2){requireParameterDefaults(actor,"the gun selector");gid=resolveItem(actor,"gun",ItemKind::Gun);h=resolveHouse(parts[1]);}else{gid=resolveItem(actor,parts[1],ItemKind::Gun);h=resolveHouse(parts[2]);}game.aimStructure(actor,gid,h,c=="aimdoor"?"door":"window");
             }
             else if(c=="fire"){
-                if(parts.size()>3)throw RuleError("Usage: fire [gun|flying-knife] [normal|ap]");
-                int id=parts.size()>1?resolveItem(actor,parts[1]):defaultAimedWeapon(actor);const Item& x=game.item(game.p(actor),id);
-                if(x.kind==ItemKind::Gun){AmmoType a;if(parts.size()>=3)a=parseAmmo(parts[2]);else{if(x.loaded.empty())throw RuleError("Gun is empty.");a=x.loaded.front();}game.fireGun(actor,id,a);}else if(x.kind==ItemKind::Knife)game.fireKnife(actor,id);else throw RuleError("Only a gun or flying knife can fire.");
+                vector<string> args(parts.begin()+1,parts.end());optional<string> route;
+                for(size_t i=0;i<args.size();++i)if(lower(args[i])=="via"){
+                    if(route||i+1>=args.size())throw RuleError("Use exactly one trajectory: via door or via window.");
+                    route=lower(args[i+1]);if(*route!="door"&&*route!="window")throw RuleError("Trajectory must be via door or via window.");
+                    args.erase(args.begin()+i,args.begin()+i+2);break;
+                }
+                if(args.size()>2)throw RuleError("Usage: shoot [gun|flying-knife] [normal|ap] [via door|window]");
+                if(args.empty())requireParameterDefaults(actor,"the aimed weapon selector");
+                int id=!args.empty()?resolveItem(actor,args[0]):defaultAimedWeapon(actor);const Item& x=game.item(game.p(actor),id);
+                if(route){if(x.kind!=ItemKind::Gun)throw RuleError("via door/window is a bullet trajectory, not a flying-knife trajectory.");if(!game.p(actor).aim||game.p(actor).aim->weaponId!=id)throw RuleError("The selected gun has no current Aim.");const auto& target=game.loc(game.p(actor).aim->target);if(target.kind!=LocKind::HouseInside)throw RuleError("via door/window requires an aimed house-interior target.");game.p(actor).aim->penetrate=*route;}
+                if(x.kind==ItemKind::Gun){AmmoType a;if(args.size()>=2)a=parseAmmo(args[1]);else{requireParameterDefaults(actor,"the ammunition type");if(x.loaded.empty())throw RuleError("Gun is empty.");a=x.loaded.front();}game.fireGun(actor,id,a);}else if(x.kind==ItemKind::Knife)game.fireKnife(actor,id);else throw RuleError("Only a gun or flying knife can fire.");
             }
-            else if(c=="throw"){if(parts.size()>2)throw RuleError("Usage: throw [flying-knife]");int id=parts.size()==2?resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Flying):defaultAimedWeapon(actor);game.fireKnife(actor,id);}
-            else if(c=="cheat"){if(parts.size()<4||lower(parts[1])!="move")throw RuleError("Usage: cheat move <location> accidental|deliberate");game.cheatTeleport(actor,resolveLocation(parts[2]),parseIntent(parts[3]));}
-            else if(c=="teleport"){if(parts.size()<2)throw RuleError("Usage: teleport <location> [intent]");Intent in=parts.size()>2?parseIntent(parts[2]):Intent::Deliberate;game.cheatTeleport(actor,resolveLocation(parts[1]),in);}
+            else if(c=="throw"){if(parts.size()>2)throw RuleError("Usage: throw [flying-knife]");if(parts.size()==1)requireParameterDefaults(actor,"the aimed flying-knife selector");int id=parts.size()==2?resolveItem(actor,parts[1],ItemKind::Knife,KnifeMode::Flying):defaultAimedWeapon(actor);game.fireKnife(actor,id);}
+            else if(c=="cheat"){
+                string target;
+                if(parts.size()==2)target=parts[1];
+                else if(parts.size()==3&&(lower(parts[1])=="move"||parts[1]=="->"))target=parts[2];
+                else throw RuleError("Usage: cheat <location> | cheat move <location> | cheat -> <location>; intent is derived from the keyword.");
+                game.deliberateMove(actor,resolveLocation(target));
+            }
+            else if(c=="marked-move"||c=="teleport"){if(parts.size()!=2)throw RuleError("Usage: ~~><location> | ~><location> | teleport <location>; no a/d argument.");game.deliberateMove(actor,resolveLocation(parts[1]));}
             else if(c=="compat"||c=="cs"){
+                if(parts.size()==1){requireParameterDefaults(actor,"the compatibility step");parts.push_back(game.compatExpected());}
                 if(parts.size()!=2) throw RuleError("Usage: compat small-knife|rush-home|pants|finish");
                 if(lower(parts[1])=="off"){
                     game.refuseCompat(actor);
@@ -951,33 +1064,40 @@ and load/defend/fire Report. Church remains an ordinary map location.
     void parseReportGlobal(string line) {
         line=canonicalPunctuation(trim(line));string compact=lower(line);
         if(compact.size()>=5&&compact.front()=='('&&compact.back()==')'&&(compact.find(':')!=string::npos||compact.find('|')!=string::npos)){
-            string z=compact.substr(1,compact.size()-2);auto pos=z.find(':');if(pos==string::npos)pos=z.find('|');Game before=game;game.pointRound(parseThrow(trim(z.substr(0,pos))),parseThrow(trim(z.substr(pos+1))));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;
+            string z=compact.substr(1,compact.size()-2);auto pos=z.find(':');if(pos==string::npos)pos=z.find('|');Game before=game;game.pointRound(parseThrow(trim(z.substr(0,pos))),parseThrow(trim(z.substr(pos+1))));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";applyRestoredActionRight();return;
         }
         auto parts=split_ws(fieldSeparated(line));if(parts.empty())throw RuleError("Empty Report statement.");string c=lower(parts[0]);
-        if(c.rfind("@",0)==0&&c.find("!@")!=string::npos){ // @A!@B:d
-            auto bang=c.find("!@");string reporter=c.substr(1,bang-1);string rest=c.substr(bang+2);optional<Intent> in;auto col=rest.find(':');string accused=rest;if(col!=string::npos){accused=rest.substr(0,col);in=parseIntent(rest.substr(col+1));}Game before=game;game.report(resolvePlayer(reporter),resolvePlayer(accused),in);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
+        if(c.rfind("@",0)==0&&c.find("!@")!=string::npos){ // @A!@B
+            auto bang=c.find("!@");string reporter=c.substr(1,bang-1);string accused=c.substr(bang+2);if(accused.find(':')!=string::npos)throw RuleError("Report intent is derived from movement syntax; omit :a/:d.");Game before=game;game.report(resolvePlayer(reporter),resolvePlayer(accused));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
         if(c=="report"||c=="rep"){
-            string reporter,accused;optional<Intent> in;
-            if(parts.size()>=4&&lower(parts[2])=="on"){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[3]);if(parts.size()>4)in=parseIntent(parts[4]);}
-            else if(c=="rep"&&parts.size()>=3){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[2]);if(parts.size()>3)in=parseIntent(parts[3]);}
-            else if(actionActor&&parts.size()>=2){reporter=*actionActor;accused=resolvePlayer(parts[1]);if(parts.size()>2)in=parseIntent(parts[2]);}
-            else throw RuleError("Usage: report A on B [intent] | rep A B [intent]; with a current actor: report B [intent].");
-            Game before=game;game.report(reporter,accused,in);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;
+            string reporter,accused;
+            if(parts.size()==4&&lower(parts[2])=="on"){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[3]);}
+            else if(c=="rep"&&parts.size()==3){reporter=resolvePlayer(parts[1]);accused=resolvePlayer(parts[2]);}
+            else if(actionActor&&parts.size()==2){reporter=*actionActor;accused=resolvePlayer(parts[1]);}
+            else throw RuleError("Usage: report A on B | rep A B; with a current actor: report B. Intent is derived from movement syntax.");
+            Game before=game;game.report(reporter,accused);undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;
         }
-        if(c=="point"||c=="rps"){if(parts.size()!=3)throw RuleError("Usage: point <reporter-throw> <accused-throw>");Game before=game;game.pointRound(parseThrow(parts[1]),parseThrow(parts[2]));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";return;}
+        if(c=="point"||c=="rps"){if(parts.size()!=3)throw RuleError("Usage: point <reporter-throw> <accused-throw>");Game before=game;game.pointRound(parseThrow(parts[1]),parseThrow(parts[2]));undoStack.push_back(before);for(size_t i=before.log.size();i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";applyRestoredActionRight();return;}
         throw RuleError("Expected Report/point command.");
     }
 
+    void applyRestoredActionRight(){
+        if(!game.restoredActionRight)return;
+        actionActor=*game.restoredActionRight;
+        cout<<"Action right CALLBACK -> "<<*actionActor<<".\n";
+        game.restoredActionRight.reset();
+    }
+
     void run() {
-        cout<<"Our Town C++ Terminal v2.0\n";
+        cout<<"Our Town C++ Terminal v2.1\n";
         printLanguage();
-        cout<<"Type 'help'. All game information is public.\n"<<game.publicState();
+        cout<<"Type 'help'. Declared operations and game state are public.\n"<<game.publicState();
         while(!quit){
             if(auto w=game.winnerTeam();w && game.phase==Phase::Standard){cout<<"\nWINNER TEAM: "<<*w<<"\n";break;}
             try {
                 if(game.reportCase.active){cout<<"town/report> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto pt=split_ws(fieldSeparated(line));if(meta(pt))continue;parseReportGlobal(line);continue;}
                 if(actionActor){string actor=*actionActor;cout<<"town/"<<actor<<"*> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto parts=split_ws(fieldSeparated(line));if(meta(parts))continue;
-                    // Immediate Report is globally legal even while an action right is waiting; it does not consume it.
+                    // A typed Report is globally legal even while an action right is waiting; no availability reminder is emitted.
                     string lc=lower(parts[0]);if(lc=="report"||lc=="rep"||(lc.size()>0&&lc[0]=='@'&&lc.find("!@")!=string::npos)){parseReportGlobal(line);continue;}
                     Game before=game;bool consumed=executeAction(actor,line);if(consumed){undoStack.push_back(before);actionActor.reset();game.turn++;if(game.dogWindow.active&&game.dogWindow.owner==actor&&game.log.size()>before.log.size()){
                                 // If owner had the live window but used any other successful action, it expires.
@@ -988,7 +1108,7 @@ and load/defend/fire Report. Church remains an ordinary map location.
                 cout<<"town/T"<<game.turn<<"> ";string line;if(!getline(cin,line))break;line=canonicalPunctuation(trim(line));if(line.empty())continue;auto parts=split_ws(fieldSeparated(line));if(meta(parts))continue;string c=lower(parts[0]);
                 if(c=="report"||c=="rep"||(c.size()>0&&c[0]=='@'&&c.find("!@")!=string::npos)||c=="point"||c=="rps"||(c.front()=='('&&c.back()==')')){parseReportGlobal(line);continue;}
                 // One-line winner/action syntax.
-                auto arrow=line.find("->");if(arrow!=string::npos){string left=trim(line.substr(0,arrow)),right=trim(line.substr(arrow+2));auto lp=split_ws(left);string actor;if(lp.size()==1)actor=lp[0];else if(lp.size()==2&&(lower(lp[0])=="win"||lower(lp[0])=="grant"))actor=lp[1];else throw RuleError("Left side of '->' must be a player or 'win/grant <player>'.");Game beforeGrant=game;grant(actor);string a=*actionActor;Game beforeAction=game;bool consumed=executeAction(a,right);if(consumed){undoStack.push_back(beforeGrant);actionActor.reset();game.turn++;}else if(game.phase==Phase::Standard && lower(right)!="refuse"){}continue;}
+                auto arrow=line.find("->");if(arrow!=string::npos){string left=trim(line.substr(0,arrow)),right=trim(line.substr(arrow+2));auto lp=split_ws(left);string actor;if(lp.size()==1)actor=lp[0];else if(lp.size()==2&&(lower(lp[0])=="win"||lower(lp[0])=="grant"))actor=lp[1];else throw RuleError("Left side of '->' must be a player or 'win/grant <player>'.");Game beforeGrant=game;if(!grant(actor))continue;string a=*actionActor;bool consumed=executeAction(a,right);if(consumed){undoStack.push_back(beforeGrant);actionActor.reset();game.turn++;}else if(game.phase==Phase::Standard && lower(right)!="refuse"){}continue;}
                 string actor;if(parts.size()==1){actor=parts[0];if(!actor.empty()&&actor[0]=='@')actor=actor.substr(1);}else if(parts.size()==2&&(c=="win"||c=="grant"||c==">>"))actor=parts[1];else if(c.rfind(">>",0)==0&&c.size()>2)actor=c.substr(2);else throw RuleError("Enter the winner as A | win A | grant A | >> A, or use 'help'.");grant(actor);
             } catch(const exception& e){cout<<"ERROR: "<<e.what()<<"\n";}
         }
@@ -996,29 +1116,50 @@ and load/defend/fire Report. Church remains an ordinary map location.
     }
 };
 
-static vector<tuple<string,string,double>> parseRoster(const string& spec,double defaultHp) {
-    vector<tuple<string,string,double>> r;
+static bool parseOnOff(string value,const string& field) {
+    value=lower(trim(value));
+    if(value=="on"||value=="yes"||value=="y"||value=="true"||value=="auto"||value=="defaults")return true;
+    if(value=="off"||value=="no"||value=="n"||value=="false"||value=="explicit"||value=="strict")return false;
+    throw RuleError(field+" must be on/off (aliases: auto/explicit, yes/no).");
+}
+
+static vector<PlayerSeed> parseRoster(const string& spec,double defaultHp) {
+    vector<PlayerSeed> r;
     set<string> namesLower, teamsLower;
     stringstream ss(spec); string part;
     while(getline(ss,part,',')) {
         vector<string> fields;stringstream ps(part);string field;while(getline(ps,field,':'))fields.push_back(trim(field));
-        if(fields.size()<2||fields.size()>3) throw RuleError("--players format: A:red[:HP],B:blue[:HP]");
+        if(fields.size()<2||fields.size()>4) throw RuleError("--players format: A:red[:HP[:auto|explicit]],B:blue[:HP[:auto|explicit]]");
         string name=fields[0],team=fields[1];double hp=defaultHp;
         if(fields.size()==3){try{hp=stod(fields[2]);}catch(const exception&){throw RuleError("Invalid HP for player "+name+".");}}
+        if(fields.size()==4){try{hp=stod(fields[2]);}catch(const exception&){throw RuleError("A personal HP is required before the per-player defaults option for "+name+".");}}
+        bool parameterDefaults=fields.size()<4?true:parseOnOff(fields[3],"Parameter defaults for "+name);
         string nl=lower(name), tl=lower(team);
         if(name.empty()||team.empty()||hp<=0) throw RuleError("Player/team must be non-empty and personal HP must be positive.");
         if(name.find(':')!=string::npos||name.front()=='@') throw RuleError("Player names cannot contain ':' or begin with '@'.");
         if(namesLower.count(nl)) throw RuleError("Player names must be unique (case-insensitive).");
-        namesLower.insert(nl); teamsLower.insert(tl); r.push_back({name,team,hp});
+        namesLower.insert(nl); teamsLower.insert(tl); r.push_back({name,team,hp,{parameterDefaults},true});
     }
     if(r.size()<2) throw RuleError("At least two players are required.");
     if(teamsLower.size()<2) throw RuleError("At least two teams are required.");
     return r;
 }
 
+static void collectTerms(vector<PlayerSeed>& roster) {
+    cout<<"\nFinal pre-match term (required)\n"
+          <<"Civilized play: I will use the declared language in good faith, keep the game civil, and accept public rule adjudication.\n";
+    for(auto& seed:roster){
+        cout<<seed.name<<", type AGREE to accept; any other response means ABSENT/DQ = ";
+        string answer;if(!getline(cin,answer))throw RuleError("Input ended during the required agreement step.");
+        string a=lower(trim(answer));seed.termsAccepted=(a=="agree"||a=="yes"||a=="y");
+        if(!seed.termsAccepted)cout<<seed.name<<" is marked ABSENT/DQ before turn 1.\n";
+    }
+}
+
 static Game interactiveSetup() {
     int n,k;double defaultHp;cout<<"Number of players N = ";cin>>n;cout<<"Number of teams K = ";cin>>k;cout<<"Default HP (used when a player's HP is blank) = ";cin>>defaultHp;string dummy;getline(cin,dummy);if(n<2||k<2||k>n||defaultHp<=0)throw RuleError("Require N>=2, 2<=K<=N, default HP>0.");vector<string> teams(k);for(int i=0;i<k;++i){cout<<"Team "<<i+1<<" name = ";getline(cin,teams[i]);if(trim(teams[i]).empty())throw RuleError("Team name cannot be empty.");}
-    vector<tuple<string,string,double>> r;set<string> used;for(int i=0;i<n;++i){string name,team,hpText;cout<<"Player "<<i+1<<" name = ";getline(cin,name);if(name.empty()||used.count(lower(name)))throw RuleError("Player name must be unique and non-empty.");used.insert(lower(name));cout<<"Team for "<<name<<" (name or 1.."<<k<<") = ";getline(cin,team);if(!team.empty()&&all_of(team.begin(),team.end(),::isdigit)){int x=stoi(team);if(x<1||x>k)throw RuleError("Bad team index.");team=teams[x-1];}else if(find(teams.begin(),teams.end(),team)==teams.end())throw RuleError("Unknown team.");cout<<"Initial HP for "<<name<<" ["<<defaultHp<<"] = ";getline(cin,hpText);double hp=trim(hpText).empty()?defaultHp:stod(hpText);if(hp<=0)throw RuleError("Personal HP must be positive.");r.push_back({name,team,hp});}
+    vector<PlayerSeed> r;set<string> used;for(int i=0;i<n;++i){string name,team,hpText,defaultsText;cout<<"Player "<<i+1<<" name = ";getline(cin,name);if(name.empty()||used.count(lower(name)))throw RuleError("Player name must be unique and non-empty.");used.insert(lower(name));cout<<"Team for "<<name<<" (name or 1.."<<k<<") = ";getline(cin,team);if(!team.empty()&&all_of(team.begin(),team.end(),::isdigit)){int x=stoi(team);if(x<1||x>k)throw RuleError("Bad team index.");team=teams[x-1];}else if(find(teams.begin(),teams.end(),team)==teams.end())throw RuleError("Unknown team.");cout<<"Initial HP for "<<name<<" ["<<defaultHp<<"] = ";getline(cin,hpText);double hp=trim(hpText).empty()?defaultHp:stod(hpText);if(hp<=0)throw RuleError("Personal HP must be positive.");cout<<"Parameter defaults for "<<name<<" (on/off) = ";getline(cin,defaultsText);bool parameterDefaults=parseOnOff(defaultsText,"Parameter defaults for "+name);r.push_back({name,team,hp,{parameterDefaults},true});}
+    collectTerms(r);
     return Game(r);
 }
 
@@ -1165,8 +1306,8 @@ static void selfTest() {
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
-        g.cheatTeleport("A","arena",Intent::Deliberate);
-        g.report("B","A",Intent::Deliberate);
+        g.deliberateMove("A","arena");
+        g.report("B","A");
         g.pointRound(Throw::Rock,Throw::Scissors);
         if(g.p("A").location!=Game::inside("A")||fabs(g.p("A").hp-1.5)>1e-9||g.p("A").violations!=1)
             throw runtime_error("report rollback failed");
@@ -1175,8 +1316,8 @@ static void selfTest() {
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
-        g.cheatTeleport("A","arena",Intent::Deliberate);
-        g.report("B","A",Intent::Deliberate);
+        g.deliberateMove("A","arena");
+        g.report("B","A");
         g.pointRound(Throw::Rock,Throw::Paper); // accused wins
         g.pointRound(Throw::Rock,Throw::Rock);  // tie
         g.pointRound(Throw::Paper,Throw::Paper);// tie -> accused wins after round 3
@@ -1187,7 +1328,7 @@ static void selfTest() {
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
-        g.cheatTeleport("A","arena",Intent::Deliberate);
+        g.deliberateMove("A","arena");
         g.exOfficioIfNeeded();
         if(g.p("A").location!=Game::inside("A")||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
             throw runtime_error("D-class correction failed");
@@ -1205,7 +1346,7 @@ static void selfTest() {
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
-        g.report("A","B",nullopt);
+        g.report("A","B");
         if(fabs(g.p("A").hp-3.5)>1e-9||g.p("A").violations!=0) throw runtime_error("false report failed");
     }
     // 15. Cultivation #1 creates chosen knife; #3 grants +1 HP.
@@ -1254,7 +1395,52 @@ static void selfTest() {
         if(t.normalizeAction("aim｜gun｜B．in｜door").canonical()!="aim gun B.in door")throw runtime_error("field separator normalization failed");
         if(t.normalizeAction("＋knife").canonical()!="get knife")throw runtime_error("full-width acquire normalization failed");
     }
-    cout<<"ALL SELF-TESTS PASSED (21 rule groups)\n";
+    // 22. Marked movement must be genuinely illegal; ordinary illegal syntax derives accidental intent.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;
+        bool markedLegalRejected=false;try{g.deliberateMove("A",Game::roof("A"));}catch(const RuleError&){markedLegalRejected=true;}
+        if(!markedLegalRejected||g.p("A").location!=Game::inside("A"))throw runtime_error("legal marked-move rejection failed");
+        g.ordinaryMove("A",Game::roof("B"));
+        if(!g.pendingViolation.active||g.pendingViolation.intent!=Intent::Accidental||g.p("A").location!=Game::roof("B"))throw runtime_error("accidental movement derivation failed");
+        auto cb=g.exOfficioIfNeeded();
+        if(!cb||!cb->restoreOriginalActionRight||g.p("A").location!=Game::inside("A")||g.p("A").violations!=1)throw runtime_error("accidental callback failed");
+    }
+    // 23. Deliberate CALLBACK rolls back but never restores the spent action right.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.deliberateMove("A","arena");auto cb=g.exOfficioIfNeeded();
+        if(!cb||cb->restoreOriginalActionRight||g.p("A").location!=Game::inside("A")||g.p("A").violations!=1)throw runtime_error("deliberate callback failed");
+    }
+    // 24. Normal door-line fire stops at the nearest occupied layer; AP hits every layer.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},5);g.phase=Phase::Standard;g.p("A").location="arena";g.p("B").location=Game::outside("C");
+        int gun=g.getGun("A").id;int normal=g.getBullet("A").id;int n1=g.getBullet("A").id;int n2=g.getBullet("A").id;int ap=g.combineAP("A",n1,n2).id;g.loadGun("A",gun,normal);g.loadGun("A",gun,ap);
+        g.aim("A",gun,Game::inside("C"),"door");g.fireGun("A",gun,AmmoType::Normal);
+        if(fabs(g.p("B").hp-4)>1e-9||fabs(g.p("C").hp-5)>1e-9||g.doors["C"]==DoorState::Destroyed)throw runtime_error("normal nearest door layer failed");
+        g.aim("A",gun,Game::inside("C"),"door");g.fireGun("A",gun,AmmoType::AP);
+        if(fabs(g.p("B").hp-3)>1e-9||fabs(g.p("C").hp-4)>1e-9||g.doors["C"]!=DoorState::Destroyed)throw runtime_error("AP ordered door penetration failed");
+        int x1=g.getBullet("A").id,x2=g.getBullet("A").id;int ap2=g.combineAP("A",x1,x2).id;g.loadGun("A",gun,ap2);g.aim("A",gun,Game::inside("C"),"door");g.fireGun("A",gun,AmmoType::AP);
+        if(fabs(g.p("B").hp-2)>1e-9||fabs(g.p("C").hp-3)>1e-9)throw runtime_error("AP destroyed-door line failed");
+    }
+    // 25. Window-line normal fire destroys only the intact window; AP crosses the destroyed window and hits inside.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},5);g.phase=Phase::Standard;g.p("A").location="arena";
+        int gun=g.getGun("A").id;int normal=g.getBullet("A").id;int n1=g.getBullet("A").id;int n2=g.getBullet("A").id;int ap=g.combineAP("A",n1,n2).id;g.loadGun("A",gun,normal);g.loadGun("A",gun,ap);
+        g.aim("A",gun,Game::inside("B"),"window");g.fireGun("A",gun,AmmoType::Normal);
+        if(g.windows["B"]!=WindowState::Destroyed||fabs(g.p("B").hp-5)>1e-9)throw runtime_error("normal window stop failed");
+        g.aim("A",gun,Game::inside("B"),"window");g.fireGun("A",gun,AmmoType::AP);
+        if(fabs(g.p("B").hp-4)>1e-9)throw runtime_error("AP destroyed-window line failed");
+    }
+    // 26. Direct structure shooting is rejected; structures are only entities inside declared lines.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;int gun=g.getGun("A").id;bool rejected=false;try{g.aimStructure("A",gun,"B","door");}catch(const RuleError&){rejected=true;}if(!rejected)throw runtime_error("direct structure fire was accepted");
+    }
+    // 27. Per-player defaults and pre-match absence are independent player fields.
+    {
+        vector<PlayerSeed> seeds={{"A","r",4,{false},true},{"B","b",4,{true},false},{"C","g",4,{true},true}};Game g(seeds);
+        if(g.p("A").language.parameterDefaults||!g.p("B").absent||g.p("B").alive||!g.p("B").disqualified)throw runtime_error("player language/terms fields failed");
+        Terminal t(g);ostringstream captured;streambuf* old=cout.rdbuf(captured.rdbuf());bool omitted=t.executeAction("A","get");bool explicitAction=t.executeAction("A","get knife");cout.rdbuf(old);if(omitted)throw runtime_error("disabled defaults accepted omission");if(!explicitAction)throw runtime_error("explicit parameter rejected with defaults off");
+    }
+    cout<<"ALL SELF-TESTS PASSED (27 rule groups)\n";
 }
 
 } // namespace ot
@@ -1262,10 +1448,11 @@ static void selfTest() {
 int main(int argc,char** argv){
     using namespace ot;
     try {
-        string playersSpec;double hp=4;bool test=false;
-        for(int i=1;i<argc;++i){string a=argv[i];if(a=="--players"&&i+1<argc)playersSpec=argv[++i];else if(a=="--hp"&&i+1<argc)hp=stod(argv[++i]);else if(a=="--self-test")test=true;else if(a=="--help"){cout<<"Usage: ./our_town [--players A:red[:HP],B:blue[:HP]] [--hp DEFAULT] [--self-test]\n";return 0;}else throw RuleError("Unknown CLI option: "+a);}
+        string playersSpec;double hp=4;bool test=false,agreeAll=false;
+        for(int i=1;i<argc;++i){string a=argv[i];if(a=="--players"&&i+1<argc)playersSpec=argv[++i];else if(a=="--hp"&&i+1<argc)hp=stod(argv[++i]);else if(a=="--agree-all")agreeAll=true;else if(a=="--self-test")test=true;else if(a=="--help"){cout<<"Usage: ./our_town [--players A:red[:HP[:auto|explicit]],B:blue[:HP[:auto|explicit]]] [--hp DEFAULT] [--agree-all] [--self-test]\n";return 0;}else throw RuleError("Unknown CLI option: "+a);}
         if(test){selfTest();return 0;}
-        Game g=playersSpec.empty()?interactiveSetup():Game(parseRoster(playersSpec,hp));
+        Game g;
+        if(playersSpec.empty())g=interactiveSetup();else{auto roster=parseRoster(playersSpec,hp);if(!agreeAll)collectTerms(roster);g=Game(roster);}
         Terminal(std::move(g)).run();
     } catch(const exception& e){cerr<<"Fatal: "<<e.what()<<"\n";return 1;}
     return 0;

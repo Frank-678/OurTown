@@ -1,219 +1,166 @@
-# Our Town — C++ Terminal v2.0
+# Our Town C++ Terminal v2.1
 
-This package contains a C++20 rules engine and an interactive interpreter for **Our Town Language (OTL) 1.0**. The engine is strict and transactional; the language accepts canonical English, abbreviations, object-first forms, contextual defaults, and compact symbols, then normalizes all of them to one canonical action.
+C++20 rules engine and interpreter for **Our Town Language (OTL) 1.1**. No third-party dependency is required.
 
-## Build and test
+## Build and verify
 
 ```bash
 g++ -std=c++20 -O2 -Wall -Wextra -pedantic our_town.cpp -o our_town
 ./our_town --self-test
 ```
 
-No third-party library is required.
-
 ## Start a match
 
-Interactive setup asks for N players, K teams, a fallback HP, then each player's name, team, and personal HP.
+Interactive setup asks for N/K, team names, each player's independent HP, and each player's parameter-default setting. The final step presents the mandatory civilized-play term; refusal produces `ABSENT/DQ` before turn 1.
 
 ```bash
 ./our_town
 ```
 
-Quick setup supports independent HP values:
+Quick roster:
 
 ```bash
-./our_town --players 'A:red:4,B:red:5,C:blue:6,D:blue:3.5'
+./our_town \
+  --players 'A:red:5:auto,B:blue:6:explicit,C:blue:3.5:auto' \
+  --agree-all
 ```
 
-If a player's HP is omitted, `--hp` supplies that player's default independently:
+- `auto`: omitted action fields receive deterministic defaults for this player.
+- `explicit`: every normally defaultable action field must be written by this player.
+- If personal HP is omitted, `--hp` supplies it independently.
+- Without `--agree-all`, quick setup still presents the final term to every player.
 
-```bash
-./our_town --players 'A:red:5,B:blue,C:green' --hp 4
-```
+## Movement and derived intent
 
-This means A starts at 5, while B and C each start at 4. HP is never a single shared match field.
-
-## Language declaration
-
-At startup the interpreter declares its active language and rule profile:
-
-```text
-language OTL version 1.0;
-profile core;
-report point;
-victory team-elimination;
-church ordinary-location;
-identity off;
-ldf-report off;
-```
-
-The normalization pipeline is:
-
-```text
-Unicode punctuation
-  -> lexical fields
-  -> aliases and object order
-  -> contextual defaults
-  -> canonical action
-  -> transactional rule execution
-```
-
-See `LANGUAGE.md` for the normative grammar, types, operators, defaults, and ambiguity rules. See `RULES.md` for game semantics.
-
-## Action rights
-
-Equivalent winner statements:
-
-```text
-A
-@A
-win A
-grant A
->>A
-```
-
-Winner and action may share one line:
-
-```text
-A -> B.in
-win A -> move B.in
-```
-
-A successful ordinary action consumes the right. A parse or rule error restores the complete previous state and keeps the action right.
-
-## Compact examples
-
-### Compatibility
-
-```text
-knife?
-rush?
-pants?
-finish?
-```
-
-The four steps form a joint sequence. Either 1v1 player may contribute the next expected step after winning the next ordinary contest. `~`, `~compat`, or `refuse` switches to Standard play and retains that same action right.
-
-### Movement and houses
+Ordinary syntax:
 
 ```text
 move B.in
-mv to B.in
-B.in move
+mv B.in
 B.in
->B/in
-
-open B
-door B open
-B door open
-B open door
-open                 # adjacent house is inferred
-
-B.roof               # from B.in: bidirectional ladder
-B.out                 # from B.roof: one-way downward jump
+>B.in
+->B.in
 ```
 
-Every player may use every house's ladder, roof, door, and window rules. Close-the-Door-and-Beat-the-Dog is the only ownership-sensitive rule.
+An illegal transition written ordinarily is provisionally applied as `accidental`.
 
-### Items and defaults
+Marked syntax:
 
 ```text
-get                  # get knife
-+gun
-+bullet
-convert              # first carried knife
-~#12
-combine              # first two ordinary bullets
-load                 # first gun with capacity + first bullet
-drop                 # all carried items
--#3|-#8
-pickup
-+*
-steal B              # B's first carried item
-+@B/#12
+cheat B.in
+cheat move B.in
+teleport B.in
+~~>B.in
+~>B.in
 ```
 
-Selectors:
+Marked syntax derives `deliberate`, but is rejected when the underlying movement is actually legal. `a/d` cannot be supplied to movement or Report.
+
+The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
+
+- accidental restores the original action right and cancels the submitted new winner;
+- deliberate leaves the original right spent and accepts the new winner;
+- both roll back, add `V+1`, and apply no Report HP penalty.
+
+## Ordered gunfire
+
+Aim and Fire remain separate actions:
 
 ```text
-#12  gun  gun[2]  knife  knife/n  knife/f  bullet  ap  wand
-```
-
-Typed selectors choose the oldest/lowest-ID matching carried item unless an ordinal is supplied.
-
-### Combat, Aim, and fire
-
-```text
-knife                # first normal knife
-knife!
-self
-suplex
-!*
-pull                 # only when exactly one eligible target exists
-<@B
-wake
-~s
-
-aim B.out            # first gun, otherwise first flying knife
 aim gun B.in via door
-aim|gun|B.in|window
-aimdoor B            # first gun
-aimwindow gun B
-fire                 # currently aimed weapon; first loaded gun round
-!
-gun!
-#12!
-!#12 ap
+shoot gun ap
+
+aim gun B.in
+shoot gun ap via window
 ```
 
-### Report
+Concise defaulted Fire is available only to a player with defaults enabled:
 
 ```text
-teleport tower.3 d
-~>tower.3 d
+shoot via door
+shoot via window
+```
 
-report A on B deliberate
-rep A B d
-@A!@B:d
+Ordered lines:
+
+```text
+shooter -> B.out people -> B.door -> B.in people
+shooter -> B.window -> B.in people
+```
+
+- Normal ammunition hits the nearest nonempty layer and stops.
+- AP hits every layer.
+- Every player in a hit player layer loses 1 HP except the shooter.
+- A hit structure is destroyed.
+- Destroyed/open structures disappear as entity layers, but the declared trajectory remains valid.
+- Direct `aimdoor`/`aimwindow` shooting is rejected.
+- `aim B.out` targets only outside and never infers a continuation into the house.
+
+## Report
+
+```text
+report A on B
+rep A B
+@A!@B
 
 point rock scissors
-rps r s
-(r:s)
 (r|s)
 ```
 
-Report is immediate and consumes no ordinary action right. Core v2.0 uses Point/RPS only.
+Do not append `accidental`, `deliberate`, `a`, or `d`; intent came from the accused movement syntax.
 
-## Symbol policy
+## Player-scoped defaults
 
-ASCII and full-width forms are equivalent, including:
+For an `auto` player:
 
 ```text
-! ！   ? ？   ~ ～   | ｜   , ，   : ：   ( （   ) ）
-# ＃   + ＋   - －   > ＞   < ＜   @ ＠   . ．   / ／
+get                 # knife
+open                # adjacent house
+load                # first compatible gun + bullet
+knife               # first normal knife
+aim B.out           # first gun, otherwise flying knife
+shoot via door      # aimed weapon + first loaded gun round
+drop                # all inventory
 ```
 
-Examples such as `knife？`, `＞B．roof`, and `＋knife` therefore work directly.
+For an `explicit` player, those omissions fail atomically while complete forms still work:
+
+```text
+get knife
+open B
+load gun bullet
+knife knife/n
+aim gun B.out
+shoot gun ap via door
+drop all
+```
+
+Use `defaults` to view every player's immutable match setting.
+
+## Other compact forms
+
+```text
+knife? | rush? | pants? | finish?
++knife | +gun | +bullet | +* | +@B/#12
+~knife | ~#12 | ~s | ~compat
+-#3 | -*
+knife! | gun! | !#12 | !*
+<@B | !!door
+```
+
+ASCII and full-width punctuation are equivalent.
 
 ## Free shell statements
 
 ```text
-state | status | :state
-me | items
-map | locations
-log [N] | :log [N]
-language | grammar | symbols | defaults | rules
-undo | :undo
-help | ?
-quit | exit
+state | me | map | log [N] | undo
+language | symbols | defaults | help | quit
 ```
 
-## Core-profile boundary
+See `LANGUAGE.md` for the normative type system, grammar, normalization, defaults, and CALLBACK flow. See `RULES.md` for game semantics.
 
-These are intentionally not part of this version:
+## Explicitly inactive in Core v2.1
 
-- Church prayer/random-effect table; `church` remains a normal map location.
-- Identity/role-specific victory rules; fixed teams use team elimination.
-- The alternate `load/defend/fire` Report protocol.
-
-They are excluded by definition rather than listed as broken runtime features.
+- Church prayer/random-effect table (`church` remains an ordinary location)
+- Identity/role victory
+- load/defend/fire Report protocol
