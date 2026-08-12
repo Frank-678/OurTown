@@ -4,6 +4,11 @@
 #include "ot/terminal.h"
 namespace ot {
 void selfTest() {
+#ifdef _WIN32
+    _putenv_s("OUR_TOWN_ADMIN_PASSWORD","self-test-admin");
+#else
+    setenv("OUR_TOWN_ADMIN_PASSWORD","self-test-admin",1);
+#endif
     // 1. Open-door sprint across houses.
     {
         Game g({{"A","r"},{"B","b"}},4);
@@ -333,16 +338,20 @@ void selfTest() {
     {
         auto makeV2=[](){Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.administratorDqReviewEnabled=true;g.phase=Phase::Standard;g.getGun("A");g.addViolation(g.p("A"));g.addViolation(g.p("A"));return g;};
         {
-            Terminal t{makeV2()};istringstream input("A\nopen B\nconfirm\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            Terminal t{makeV2()};istringstream input("A\nopen B\nconfirm\nself-test-admin\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
             if(t.inspectGame().p("A").alive||!t.inspectGame().p("A").disqualified||t.inspectGame().p("A").violations!=3||t.inspectGame().doors.at("B")!=DoorState::Closed||t.inspectGame().pendingViolation.active||t.inspectGame().pendingDqReview.active||out.str().find("ADMINISTRATOR DQ REVIEW REQUIRED")==string::npos)throw runtime_error("administrator-confirmed third-strike DQ failed");
         }
         {
-            Terminal t{makeV2()};istringstream input("A\nopen B\nkeep\nC\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            Terminal t{makeV2()};istringstream input("A\nopen B\nkeep\nself-test-admin\nC\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
             if(!t.inspectGame().p("A").alive||t.inspectGame().p("A").violations!=2||t.inspectGame().doors.at("B")!=DoorState::Open||t.inspectGame().pendingViolation.active||t.inspectGame().pendingDqReview.active||t.currentActionActor()!=optional<string>("C"))throw runtime_error("administrator keep-prior-step DQ override failed");
         }
         {
-            Terminal t{makeV2()};istringstream input("A\nopen B\nretry\nopen A\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            Terminal t{makeV2()};istringstream input("A\nopen B\nretry\nself-test-admin\nopen A\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
             if(!t.inspectGame().p("A").alive||t.inspectGame().p("A").violations!=2||t.inspectGame().doors.at("B")!=DoorState::Closed||t.inspectGame().doors.at("A")!=DoorState::Open||t.inspectGame().turn!=2||t.currentActionActor())throw runtime_error("administrator retry-prior-step DQ override failed");
+        }
+        {
+            Terminal t{makeV2()};istringstream input("A\nopen B\nconfirm\nwrong-password\nconfirm\nself-test-admin\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            if(t.inspectGame().p("A").alive||!t.inspectGame().p("A").disqualified||out.str().find("Administrator authentication failed") == string::npos)throw runtime_error("administrator password did not protect DQ decision");
         }
     }
     // 35. Audit entries carry strict match/event/turn IDs and RFC3339-microsecond UTC timestamps.
@@ -471,16 +480,26 @@ void selfTest() {
             vector<PlayerSeed> roster={{"A","r",4,{true},true},{"B","b",4,{true},true}};
             istringstream input(script);ostringstream output;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(output.rdbuf());collectTerms(roster,review);cin.rdbuf(oldIn);cout.rdbuf(oldOut);return roster;
         };
-        auto confirmed=collect("no\nconfirm\nAGREE\n",true);Game confirmedGame(confirmed);
+        auto confirmed=collect("no\nconfirm\nself-test-admin\nAGREE\n",true);Game confirmedGame(confirmed);
         if(confirmed[0].termsAccepted||confirmed[0].termsAdminOverride||confirmedGame.p("A").alive||!confirmedGame.p("A").absent)throw runtime_error("pre-match administrator confirm DQ failed");
-        auto kept=collect("no\nkeep\nAGREE\n",true);Game keptGame(kept);
+        auto kept=collect("no\nkeep\nself-test-admin\nAGREE\n",true);Game keptGame(kept);
         if(kept[0].termsAccepted||!kept[0].termsAdminOverride||!keptGame.p("A").alive||keptGame.p("A").absent)throw runtime_error("pre-match administrator keep override failed");
-        auto retried=collect("no\nretry\nAGREE\nAGREE\n",true);Game retriedGame(retried);
+        auto retried=collect("no\nretry\nself-test-admin\nAGREE\nAGREE\n",true);Game retriedGame(retried);
         if(!retried[0].termsAccepted||retried[0].termsAdminOverride||!retriedGame.p("A").alive)throw runtime_error("pre-match administrator retry failed");
         auto automatic=collect("no\nAGREE\n",false);Game automaticGame(automatic);
         if(automatic[0].termsAccepted||automatic[0].termsAdminOverride||automaticGame.p("A").alive||!automaticGame.p("A").absent)throw runtime_error("pre-match automatic DQ policy failed");
     }
-    cout<<"ALL SELF-TESTS PASSED (47 rule groups)\n";
+    // 48. Administrator review is interruptible, password-gated, and user sessions save history.
+    {
+        Terminal review{Game({{"A","r"},{"B","b"},{"C","g"}},4)};istringstream input("admin review\nself-test-admin\naudit\nresume\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());review.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+        bool auditRecorded=false;for(const auto& operation:review.inspectOperations())if(operation.promptContext=="town/admin/review"&&operation.outcome=="full_audit")auditRecorded=true;
+        if(!auditRecorded||out.str().find("COMPLETE AUDIT LOG")==string::npos||out.str().find("self-test-admin")!=string::npos)throw runtime_error("administrator review authentication/audit isolation failed");
+        filesystem::path root=filesystem::temp_directory_path()/("our-town-history-test-"+to_string(chrono::steady_clock::now().time_since_epoch().count()));
+        Terminal history{Game({{"A","r"},{"B","b"},{"C","g"}},4),nullopt,{},UserSession{"history-test",root}};istringstream historyInput("history\nquit\n");ostringstream historyOut;oldIn=cin.rdbuf(historyInput.rdbuf());oldOut=cout.rdbuf(historyOut.rdbuf());history.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+        bool saved=false;error_code ec;filesystem::path directory=root/"history-test";for(const auto& entry:filesystem::directory_iterator(directory,ec))if(entry.path().extension()==".jsonl")saved=true;
+        if(ec||!saved||historyOut.str().find("User history saved:")==string::npos)throw runtime_error("authenticated user history was not saved");
+    }
+    cout<<"ALL SELF-TESTS PASSED (48 rule groups)\n";
 }
 
 } // namespace ot

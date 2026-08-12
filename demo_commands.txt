@@ -1,4 +1,4 @@
-# OTL/1.5 compact live-session examples.
+# OTL/1.6 compact live-session examples.
 # Lines beginning with # are documentation; paste only the other lines.
 
 # In a two-player match, either player may contribute compatibility steps:

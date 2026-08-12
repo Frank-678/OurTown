@@ -1,4 +1,4 @@
-# Our Town — Core Rules v2.5
+# Our Town — Core Rules v2.6
 
 This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
 
@@ -189,7 +189,7 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 - `V=3` disqualifies the player without natural death and without dropping inventory.
 - If a player already has `V=2`, the next violation is resolved at its input instant and Report/Point/RPS are bypassed.
 - With administrator DQ review **off**, all provisional effects roll back, `V` becomes 3, DQ occurs immediately, and the action is consumed.
-- With administrator DQ review **on**, play pauses at `town/admin/dq>`. `confirm` applies the DQ result. `keep` declines DQ, keeps the triggering operation valid/effective, clears its violation case, and leaves `V=2`. `retry` declines DQ, rolls back the triggering operation, leaves `V=2`, restores that player's action right, and requires a new input.
+- With administrator DQ review **on**, play pauses at `town/admin/dq>`. The administrator may inspect `state`, `log [N]`, or `audit`, then types `confirm`, `keep`, or `retry` and verifies `OUR_TOWN_ADMIN_PASSWORD`. `confirm` applies the DQ result. `keep` declines DQ, keeps the triggering operation valid/effective, clears its violation case, and leaves `V=2`. `retry` declines DQ, rolls back the triggering operation, leaves `V=2`, restores that player's action right, and requires a new input. An incorrect password changes nothing and leaves the review pending.
 - `ABSENT/DQ` is also not natural death.
 
 ## 14. Report
@@ -272,4 +272,4 @@ Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, de
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.5.
+- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.6.

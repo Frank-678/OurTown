@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.0
+
+- Added environment-backed administrator authentication, interruptible read-only administrator review, password-gated DQ/term decisions, and optional user-authenticated local history archives.
+
 ## 2.5.0
 
 - Added the optional administrator DQ-review policy at setup, CLI, and OTMAP level: `confirm`, `keep`, and `retry` replace automatic third-strike/term-refusal DQ only when enabled.

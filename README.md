@@ -1,6 +1,6 @@
-# Our Town C++ Terminal v2.5
+# Our Town C++ Terminal v2.6
 
-C++17 rules engine and interpreter for **Our Town Language (OTL) 1.5**. The rules engine and terminal build without third-party libraries; the optional experimental Linux/X11 graphical frontend uses the system X11 development package.
+C++17 rules engine and interpreter for **Our Town Language (OTL) 1.6**. The rules engine and terminal build without third-party libraries; the optional experimental Linux/X11 graphical frontend uses the system X11 development package.
 
 ## Build and verify
 
@@ -29,12 +29,35 @@ The graphical frontend is deliberately only a command-window UI: it draws the au
 
 On Arch Linux, install `libx11` before compiling to include it. When X11 headers are unavailable, `make` and CMake keep building the terminal executable and `--gui on` reports that this frontend is unavailable.
 
+## Administrator review and user history
+
+Administrator actions use an environment-provided password. It is never accepted as a CLI argument and is never written to the game audit.
+
+```bash
+export OUR_TOWN_ADMIN_PASSWORD='choose-a-secret'
+```
+
+- Type `admin review` at any winner, action, or Report prompt, then enter the password. The review console provides `state`, `log [N]`, `audit`, `query ...`, and `resume`.
+- When a third-strike or term-refusal DQ review is enabled, each `confirm`, `keep`, or `retry` decision asks for this password after the decision word. The DQ prompt itself also accepts `state`, `log [N]`, and `audit` before a decision.
+- Do not enable administrator review without configuring this variable; processing a protected decision then remains pending instead of being bypassed.
+
+An optional single local player session uses the same environment-only setup. It authenticates at match start and saves the complete JSONL audit automatically when the terminal session ends.
+
+```bash
+export OUR_TOWN_USER_NAME='alice'
+export OUR_TOWN_USER_PASSWORD='alice-secret'
+export OUR_TOWN_HISTORY_DIR="$PWD/our_town_history"   # optional; this is the default
+./our_town --gui off
+```
+
+Use `history [N]` after authentication to list that user's saved records. Credentials are not stored in the project or history files; the JSONL history itself is not encrypted, so protect the chosen history directory with normal OS permissions.
+
 The canonical build compiles `OurTown::Core` (platform-neutral rules/scenario/audit/extensions), `OurTown::Cli` (terminal frontend), the executable, and a separate test target. The tiny `our_town.cpp` remains only as a compatibility amalgamation for one-command builds.
 
 Installed consumers can use stable exported targets:
 
 ```cmake
-find_package(OurTown 2.5 REQUIRED)
+find_package(OurTown 2.6 REQUIRED)
 target_link_libraries(my_frontend PRIVATE OurTown::Core) # or OurTown::Cli
 ```
 
@@ -261,13 +284,13 @@ ASCII and full-width punctuation are equivalent.
 
 ```text
 check(...) | query dog|fly | query move <loc> | query jump <loc>
-query me|state|map|log [N] | state | me | map | log [N] | undo
+query me|state|map|log [N] | state | me | map | log [N] | history [N] | admin review | undo
 language | symbols | defaults | help | quit
 ```
 
 See `LANGUAGE.md` for the normative type system, grammar, normalization, defaults, and CALLBACK flow. See `RULES.md` for game semantics.
 
-## Explicitly inactive in Core v2.5
+## Explicitly inactive in Core v2.6
 
 - Church prayer/random-effect table (`church` remains an ordinary location)
 - Identity/role victory

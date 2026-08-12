@@ -1,9 +1,9 @@
-# Our Town Language — OTL 1.5
+# Our Town Language — OTL 1.6
 
 OTL is the executable command language of the C++ Core profile. Many surface forms normalize to one small canonical language. Normalization never bypasses rule validation.
 
 ```text
-language OTL version 1.5;
+language OTL version 1.6;
 profile core;
 report point;
 victory team-elimination;
@@ -393,7 +393,7 @@ Every action and rejected marked operation is atomic. Free shell statements are:
 
 ```text
 check(...) | query dog|fly | query move <Location> | query jump <Location>
-query me|state|map|log [N] | state | me | map | log [N] | undo | language | symbols | defaults | help | quit
+query me|state|map|log [N] | state | me | map | log [N] | history [N] | admin review | undo | language | symbols | defaults | help | quit
 ```
 
 `defaults` shows every player's immutable pre-match setting.
@@ -405,6 +405,8 @@ query me|state|map|log [N] | state | me | map | log [N] | undo | language | symb
 Every non-EOF input line is append-only audit data, including blank input, winner submissions, actor actions, `check`, help/meta commands, errors, Report/RPS, CALLBACK-related winner input, and the end-log choice/path. Each operation preserves exact raw and normalized text, prompt/actor context, outcome, action-right consumption, before/after state fingerprints, and related committed event IDs. Dog/Fly eligibility arming and expiry never appear as event text; only an explicit `query dog` or `query fly` reports availability.
 
 At natural match conclusion the terminal asks to show, save, show-and-save, or decline the complete audit. Saved JSONL uses schema `our-town-audit/2.0`, RFC3339 UTC timestamps with exactly six fractional digits, strictly increasing issuance, and match-scoped fixed-width IDs for operations, events, turns, players, and teams. The default filename is `our_town_<match_id>.jsonl`; a supplied destination may be a file or directory.
+
+`admin review` may be opened from any winner, action, or Report prompt after entering `OUR_TOWN_ADMIN_PASSWORD`. Its `state`, `log [N]`, and `audit` commands are read-only and `resume` returns to the interrupted prompt. An enabled DQ review requires the same password after each `confirm`, `keep`, or `retry` selection. If `OUR_TOWN_USER_NAME` and `OUR_TOWN_USER_PASSWORD` are configured, startup verifies them and writes the final complete JSONL to `OUR_TOWN_HISTORY_DIR/<user>/` (default `our_town_history/<user>/`). Password text is neither an audit operation nor an event.
 
 ## 15. OTMAP/1 scenario language
 
@@ -442,4 +444,4 @@ The v1 interface is a statically registered C++ API. Content definitions, scenar
 
 ## 17. Profile boundary
 
-OTL/Core 1.5 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.
+OTL/Core 1.6 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.

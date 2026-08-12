@@ -1,4 +1,5 @@
 // Modular sources are canonical. This tiny file preserves the old one-command build.
+#include "src/auth.cpp"
 #include "src/util.cpp"
 #include "src/audit.cpp"
 #include "src/extension.cpp"

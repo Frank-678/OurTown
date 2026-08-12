@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(our_town VERSION 2.5.0 LANGUAGES CXX)
+project(our_town VERSION 2.6.0 LANGUAGES CXX)
 
 option(OT_BUILD_CLI "Build the terminal frontend" ON)
 option(OT_BUILD_TESTS "Build automated tests" ON)
@@ -24,6 +24,7 @@ function(ot_target_defaults target)
 endfunction()
 
 set(OT_CORE_SOURCES
+  src/auth.cpp
   src/util.cpp
   src/audit.cpp
   src/extension.cpp

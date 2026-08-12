@@ -16,7 +16,7 @@ void Terminal::printHelp() const{
                 <<"Universal explicit forms are shown first; conditional shortcuts are grouped below.\n";
         }
         cout << R"HELP(
-=== Our Town Language OTL/1.5 ===
+=== Our Town Language OTL/1.6 ===
 Every accepted surface form is normalized to one canonical action before rules execute.
 ASCII and full-width ！ ？ ～ ｜ ， ： （ ） ＃ ＋ － ＞ ＜ ＠ are equivalent.
 
@@ -126,7 +126,7 @@ Defaults disabled for the current player
 
 Free shell statements
   check(...) | query dog|fly | query move <loc> | query jump <loc>
-  query me|state|map|log [N] | state | me | map | log [20] | undo | language | symbols | defaults | help | quit
+  query me|state|map|log [N] | state | me | map | log [20] | history [20] | admin review | undo | language | symbols | defaults | help | quit
   'defaults' shows each player's immutable pre-match parameter-default setting.
 
 Inactive by explicit design in this profile: Church prayer table, identity victory,
@@ -202,6 +202,7 @@ bool Terminal::meta(const vector<string>& parts){
         if(c=="state"||c=="status"||c==":state"){cout<<game.publicState();return true;}
         if(c=="map"||c=="locations"){printMap();return true;}
         if(c=="log"||c==":log"){int n=20;if(parts.size()>1)n=stoi(parts[1]);printLog(n);return true;}
+        if(c=="history"){int n=20;if(parts.size()>1)n=stoi(parts[1]);printUserHistory(n);return true;}
         if(c=="me"||c=="items"){if(actionActor)printMe(*actionActor);else cout<<"No current action-right holder.\n";return true;}
         if(c=="undo"||c==":undo"){if(undoStack.empty())cout<<"Nothing to undo.\n";else{game=undoStack.back();undoStack.pop_back();actionActor.reset();cout<<"Last successful state transition undone.\n";}return true;}
         if(c=="quit"||c=="exit"||c==":quit"){quit=true;return true;}

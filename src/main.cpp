@@ -2,6 +2,7 @@
 #include "ot/self_test.h"
 #include "ot/setup.h"
 #include "ot/terminal.h"
+#include "ot/auth.h"
 #ifdef OT_HAS_X11_GUI
 #include "ot/gui.h"
 #endif
@@ -38,13 +39,14 @@ int main(int argc,char** argv){
         if(scenarioTemplate){printScenarioTemplate();return 0;}
         if(!validateScenarioPath.empty()){auto scenario=loadScenarioFile(validateScenarioPath);cout<<"OTMAP VALID: players="<<scenario.game.players.size()<<", turn="<<scenario.game.turn<<", phase="<<(scenario.game.phase==Phase::Standard?"standard":"compatibility")<<", action-right="<<(scenario.actionActor?*scenario.actionActor:"none")<<"\n"<<scenario.game.publicState();return 0;}
         int setupModes=!playersSpec.empty()+!scenarioPath.empty()+!scenarioCode.empty();if(setupModes>1)throw RuleError("Use only one of --players, --scenario, or --scenario-code.");
+        optional<UserSession> userSession=authenticateConfiguredUser(cin,cout);
         Game g;
         optional<string> initialActor;
         if(!scenarioPath.empty()){auto scenario=loadScenarioFile(scenarioPath);g=std::move(scenario.game);initialActor=std::move(scenario.actionActor);}
         else if(!scenarioCode.empty()){replaceAll(scenarioCode,"\\n","\n");auto scenario=parseScenarioCode(scenarioCode);g=std::move(scenario.game);initialActor=std::move(scenario.actionActor);}
         else if(playersSpec.empty())g=interactiveSetup();else{bool enabled=administratorDqReview.value_or(false);auto roster=parseRoster(playersSpec,hp);if(!agreeAll)collectTerms(roster,enabled);g=Game(roster);g.administratorDqReviewEnabled=enabled;}
         if(administratorDqReview&&(!scenarioPath.empty()||!scenarioCode.empty()))g.administratorDqReviewEnabled=*administratorDqReview;
-        Terminal(std::move(g),std::move(initialActor)).run();
+        Terminal(std::move(g),std::move(initialActor),{},std::move(userSession)).run();
     } catch(const exception& e){cerr<<"Fatal: "<<e.what()<<"\n";return 1;}
     return 0;
 }

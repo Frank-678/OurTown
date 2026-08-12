@@ -1,4 +1,5 @@
 #include "ot/setup.h"
+#include "ot/auth.h"
 namespace ot {
 bool parseOnOff(string value,const string& field) {
     value=lower(trim(value));
@@ -46,6 +47,14 @@ void collectTerms(vector<PlayerSeed>& roster,bool administratorDqReviewEnabled) 
                   <<"[confirm = ABSENT/DQ; keep = allow this response and continue; retry = discard it and ask again] = ";
             string decision;if(!getline(cin,decision))throw RuleError("Input ended during administrator DQ review.");
             decision=lower(trim(decision));
+            if(decision!="confirm"&&decision!="dq"&&decision!="keep"&&decision!="continue"&&decision!="retry"&&decision!="reenter"&&decision!="re-enter"){
+                cout<<"ERROR: administrator choice must be confirm, keep, or retry.\n";
+                continue;
+            }
+            if(!verifyAdministratorPasswordInteractive(cin,cout,"pre-match DQ decision")){
+                cout<<"ERROR: administrator authentication failed; the term response remains pending.\n";
+                continue;
+            }
             if(decision=="confirm"||decision=="dq"){
                 cout<<"Administrator confirmed pre-match ABSENT/DQ for "<<seed.name<<".\n";
                 break;
@@ -59,7 +68,6 @@ void collectTerms(vector<PlayerSeed>& roster,bool administratorDqReviewEnabled) 
                 cout<<"Administrator invalidated the non-acceptance response; re-enter the term response for "<<seed.name<<".\n";
                 continue;
             }
-            cout<<"ERROR: administrator choice must be confirm, keep, or retry.\n";
         }
     }
 }

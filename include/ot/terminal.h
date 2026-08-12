@@ -1,4 +1,5 @@
 #pragma once
+#include "ot/auth.h"
 #include "ot/extension.h"
 #include "ot/game.h"
 #include "ot/version.h"
@@ -12,6 +13,8 @@ class Terminal {
     string lastActionOutcome="unknown";
     string lastActionDetail;
     shared_ptr<ExtensionRegistry> extensions;
+    optional<UserSession> userSession;
+    bool administratorReviewOpen=false;
 
     struct ActiveInputAudit {size_t index=0;size_t eventStart=0;};
     struct CheckResult {string outcome;string detail;};
@@ -26,8 +29,13 @@ class Terminal {
 
     CheckResult runCheck(const string& expression,optional<string> contextualActor) const;
     bool isViolationTolerantVerb(const string& verb) const;
+    static bool isAdministratorReviewRequest(const vector<string>& parts);
+    void openAdministratorReview();
+    void printAdministratorReviewHelp() const;
+    void printUserHistory(int n=20) const;
+    filesystem::path saveUserHistory() const;
 public:
-    explicit Terminal(Game g,optional<string> initialActor=nullopt,shared_ptr<ExtensionRegistry> extensionRegistry={});
+    explicit Terminal(Game g,optional<string> initialActor=nullopt,shared_ptr<ExtensionRegistry> extensionRegistry={},optional<UserSession> authenticatedUser=nullopt);
     const Game& inspectGame() const;
     optional<string> currentActionActor() const;
     const vector<AuditOperation>& inspectOperations() const;
