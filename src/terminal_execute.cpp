@@ -15,21 +15,10 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 if(q.location==dst)return false;
                 q.location=dst;finish("move");return true;
             }
-            if(c=="jump31"){
-                if(q.location==Game::tower(1))return false;
-                begin("jump31");q.location=Game::tower(1);q.hp-=1;
-                game.log.push_back(actor+" provisionally forces jump31 -> tower:1:inside and loses 1 HP.");finish("jump31");return true;
-            }
             if(c=="open"||c=="close"||c=="lock"){
                 string h=parts.size()==2?resolveHouse(parts[1]):adjacentHouse(actor);begin(c);
                 game.doors[h]=c=="open"?DoorState::Open:c=="close"?DoorState::Closed:DoorState::Locked;
                 game.log.push_back(actor+" provisionally forces "+h+".door -> "+doorName(game.doors[h])+".");finish(c);return true;
-            }
-            if(c=="dog"){
-                if(!game.dogWindow.active||game.dogWindow.owner!=actor)return false;
-                string h=game.dogWindow.house,intr=game.dogWindow.intruder;begin("dog");
-                q.location=Game::outside(h);game.p(intr).location=Game::inside(h);game.doors[h]=DoorState::Closed;game.dogWindow.active=false;
-                game.log.push_back(actor+" provisionally forces Close-the-Door-and-Beat-the-Dog.");finish("dog");return true;
             }
             if(c=="wake"){
                 if(q.stun<=0)return false;
@@ -142,6 +131,8 @@ bool Terminal::executeAction(const string& actor,string line){
                 else game.ordinaryMove(actor,*movementTarget);
             }
             else if(c=="jump31"){if(parts.size()!=1)throw CommandError("jump31 takes no argument.");game.jump31(actor);}
+            else if(c=="jump"){if(parts.size()!=2)throw CommandError("Usage: jump <location>.");game.jump(actor,resolveMovementTarget(actor,parts[1]));}
+            else if(c=="fly"){if(parts.size()!=2)throw CommandError("Usage: fly <location>.");game.fly(actor,resolveLocation(parts[1]));}
             else if(c=="open"||c=="close"||c=="lock"){
                 if(parts.size()>2)throw CommandError(c+" accepts at most one house.");
                 if(parts.size()==1)requireParameterDefaults(actor,"the house");
@@ -255,8 +246,17 @@ bool Terminal::executeAction(const string& actor,string line){
             if(game.automaticThirdStrikeResolved){
                 if(extensions)extensions->afterAction(game,actor,command,true);
                 cout<<"AUTOMATIC THIRD-STRIKE DQ:\n";
-                for(size_t i=oldLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
+                for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
                 lastActionOutcome="automatic_third_strike_dq";
+                lastActionDetail="Administrator DQ review is disabled.";
+                return true;
+            }
+            if(game.pendingDqReview.active){
+                if(extensions)extensions->afterAction(game,actor,command,true);
+                cout<<"ADMINISTRATOR DQ REVIEW REQUIRED:\n";
+                for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
+                lastActionOutcome="pending_third_strike_dq_review";
+                lastActionDetail="V=2 third-strike candidate; administrator must confirm DQ, keep the prior step, or require retry.";
                 return true;
             }
             if(command.deliberate&&!newViolation){
@@ -274,7 +274,7 @@ bool Terminal::executeAction(const string& actor,string line){
                     game.pendingViolation.operation=command.canonical();
                 }
                 cout<<"PROVISIONAL "<<intentName(game.pendingViolation.intent)<<" violation:\n";
-                for(size_t i=oldLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
+                for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
                 lastActionOutcome="provisional_"+intentName(game.pendingViolation.intent)+"_violation";
                 if(extensions)extensions->afterAction(game,actor,command,true);
                 return true;
@@ -299,9 +299,9 @@ bool Terminal::executeAction(const string& actor,string line){
                 game.recordProvisionalViolation(actor,intent,command.canonical(),before.worldSnapshot(),false,e.what());
             else
                 game.recordRevokedViolation(actor,intent,command.canonical(),e.what());
-            cout<<(game.automaticThirdStrikeResolved?"AUTOMATIC THIRD-STRIKE DQ":"PROVISIONAL "+intentName(intent)+" violation")<<":\n";
-            for(size_t i=oldLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
-            lastActionOutcome=game.automaticThirdStrikeResolved?"automatic_third_strike_dq":"provisional_"+intentName(intent)+"_violation";
+            cout<<(game.automaticThirdStrikeResolved?"AUTOMATIC THIRD-STRIKE DQ":game.pendingDqReview.active?"ADMINISTRATOR DQ REVIEW REQUIRED":"PROVISIONAL "+intentName(intent)+" violation")<<":\n";
+            for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
+            lastActionOutcome=game.automaticThirdStrikeResolved?"automatic_third_strike_dq":game.pendingDqReview.active?"pending_third_strike_dq_review":"provisional_"+intentName(intent)+"_violation";
             lastActionDetail=e.what();
             if(extensions)extensions->afterAction(game,actor,command,true);
             return true;
@@ -309,7 +309,7 @@ bool Terminal::executeAction(const string& actor,string line){
             game=before;lastActionOutcome="error_internal";lastActionDetail=e.what();
             cout<<"ERROR: "<<e.what()<<"\nState rolled back; action right not consumed.\n";return false;
         }
-        cout<<"OK"<<(retainRight?" (action right retained)":"")<<":\n";for(size_t i=oldLog;i<game.log.size();++i)cout<<"  - "<<game.log[i]<<"\n";
+        cout<<"OK"<<(retainRight?" (action right retained)":"")<<":\n";for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
         lastActionOutcome=retainRight?"accepted_action_right_retained":"accepted";
         if(extensions)extensions->afterAction(game,actor,command,false);
         return !retainRight;

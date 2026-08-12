@@ -72,6 +72,7 @@ public:
     void printDefaultSettings() const;
     void printMe(const string& a) const;
     void printLog(int n=20) const;
+    void printQuery(const vector<string>& parts) const;
 
     bool meta(const vector<string>& parts);
 
@@ -80,6 +81,8 @@ public:
     bool forceViolationEffect(const string& actor,const ActionCommand& command);
 
     bool executeAction(const string& actor,string line);
+
+    void resolveAdministratorDqReview(string line);
 
     void parseReportGlobal(string line);
 

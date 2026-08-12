@@ -18,11 +18,11 @@ void ExtensionRegistry::registerExtension(shared_ptr<IActionExtension> extension
     for(const string& dependency:metadata.dependencies)if(!installedIds.count(canonicalExtensionId(dependency)))throw RuleError("Extension "+metadata.id+" requires missing/late dependency "+dependency+".");
     static const set<string> reserved={
         "help","check","state","map","log","undo","language","defaults","quit","report","rep","point","rps","win","grant",
-        "move","jump31","open","close","lock","dog","get","convert","combine","load","drop","symbolic-drop","pickup","steal","symbolic-steal",
+        "move","jump","jump31","open","close","lock","dog","fly","get","convert","combine","load","drop","symbolic-drop","pickup","steal","symbolic-steal",
         "cultivate","knife","self","suplex","pull","wake","aim","aimdoor","aimwindow","fire","throw","compat","cs","refuse","pray",
         // Parser aliases and intent markers are reserved too: accepting one here
         // would create an extension command that normalization can never deliver.
-        "mv","go","walk","run","j31","jump","o","c","l","ctdbd","w","take-new","toggle","switch","ap","ld",
+        "mv","go","walk","run","j31","o","c","l","ctdbd","w","take-new","toggle","switch","ap","ld",
         "pick","collect","take","cult","wand","stab","slash","selfhit","sx","drag","a","ad","aw","shoot",
         "teleport","cheat","propose","up","down","in","out"
     };

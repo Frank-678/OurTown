@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
-project(our_town VERSION 2.3.0 LANGUAGES CXX)
+project(our_town VERSION 2.5.0 LANGUAGES CXX)
 
 option(OT_BUILD_CLI "Build the terminal frontend" ON)
 option(OT_BUILD_TESTS "Build automated tests" ON)
 option(OT_BUILD_EXAMPLES "Build extension integration examples" OFF)
 option(OT_ENABLE_SANITIZERS "Enable Address/UndefinedBehavior sanitizers" OFF)
+option(OT_BUILD_X11_GUI "Build the optional experimental Linux/X11 graphical frontend" ON)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,9 +65,23 @@ target_include_directories(ot_cli PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURC
 target_link_libraries(ot_cli PUBLIC OurTown::Core)
 ot_target_defaults(ot_cli)
 
+if(UNIX AND OT_BUILD_X11_GUI)
+  find_package(X11)
+  if(X11_FOUND)
+    add_library(ot_x11_gui STATIC src/gui_x11.cpp)
+    target_include_directories(ot_x11_gui PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+    target_link_libraries(ot_x11_gui PUBLIC X11::X11)
+    ot_target_defaults(ot_x11_gui)
+  endif()
+endif()
+
 if(OT_BUILD_CLI)
   add_executable(our_town src/main.cpp tests/self_test.cpp)
   target_link_libraries(our_town PRIVATE OurTown::Cli)
+  if(TARGET ot_x11_gui)
+    target_link_libraries(our_town PRIVATE ot_x11_gui)
+    target_compile_definitions(our_town PRIVATE OT_HAS_X11_GUI=1)
+  endif()
   ot_target_defaults(our_town)
 endif()
 

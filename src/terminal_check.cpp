@@ -41,6 +41,10 @@ Terminal::CheckResult Terminal::runCheck(const string& expression,optional<strin
             detail<<"VIOLATION; intent="<<intentName(parsed.deliberate?Intent::Deliberate:Intent::Accidental)<<"; severity=3 critical; V=2 -> V=3 immediate DQ; all provisional effects roll back; Report/RPS bypassed.";
             cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_3",detail.str()};
         }
+        if(result=="pending_third_strike_dq_review"){
+            detail<<"VIOLATION; intent="<<intentName(parsed.deliberate?Intent::Deliberate:Intent::Accidental)<<"; severity=3 critical; V=2 third-strike candidate; administrator review is required before DQ, rollback, or V increment.";
+            cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_3_admin_review",detail.str()};
+        }
         if(result.rfind("provisional_",0)==0&&probe.game.pendingViolation.active){
             const auto& v=probe.game.pendingViolation;int severity=2;string effect="all state effects are provisional and fully rollback on Report/CALLBACK";
             if(!v.effectApplied){severity=1;effect="no deterministic state effect";}

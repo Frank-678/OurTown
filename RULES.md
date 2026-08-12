@@ -1,4 +1,4 @@
-# Our Town — Core Rules v2.3
+# Our Town — Core Rules v2.5
 
 This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
 
@@ -8,7 +8,7 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 - Current HP and initial HP are distinct. Current HP may later exceed initial HP.
 - Each player independently chooses whether omitted action parameters receive deterministic defaults.
 - The final setup step presents the civilized-play term to every player.
-- Failure to agree creates an `ABSENT/DQ` player before turn 1. The player keeps a public record and house but cannot receive action rights or act.
+- Setup asks whether administrator DQ review is enabled. If it is off, failure to agree creates an `ABSENT/DQ` player before turn 1. If it is on, the administrator chooses `confirm`, `keep`, or `retry`: confirm creates `ABSENT/DQ`; keep permits the recorded non-acceptance; retry discards that response and asks again.
 - A two-player match enters Compatibility only when both players are present.
 
 ## 2. Map and movement
@@ -26,6 +26,7 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 - `tower.3 -> tower.1.inside` is a direct one-action jump for `-1 HP`.
 - Tower 3 has height 3; house roofs have height 2.
 - `up`, `down`, `in`, and `out` resolve from the actor's current location. `up/down` traverse one vertical link; `in/out` cross a house entrance or the tower-floor-1 entrance. Tower-2 `down` uses the ordinary stair to `tower.1.inside`; the outside jump must target `tower.1.outside` explicitly.
+- Normal edges use `move`; jump-only edges use `jump <location>`. Jump-only edges are `tower.2 -> tower.1.outside`, `X.roof -> X.outside`, `tower.3 -> X.roof`, and `tower.3 -> tower.1.inside` (the last costs 1 HP). `jump31`/`j31` is the legacy shorthand for the last edge. `move` on an available jump edge, or `jump` on an ordinary edge, is an immediate action-type error, never a Reportable violation.
 
 ### Residential-ownership invariant
 
@@ -40,6 +41,7 @@ Intent is derived exclusively from surface syntax.
 - Prefixing an included action with `cheat` derives `deliberate`; movement additionally accepts `teleport`, `~~>`, and `~>`.
 - Winner statements, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are not violation-tolerant.
 - Unknown syntax, bad identifiers/parameters, and disabled-default omissions remain errors, restore state, and retain the action right.
+- `jump`, `jump31`, `dog`, and `fly` are bounded named abilities, not generic illegal-movement syntax. A wrong source, target, timing, or capability condition for one of them is an error, not a violation. A `move` over a non-edge that is not a named jump edge remains a violation candidate.
 - A `cheat` marker never makes an action illegal. The engine classifies the identical unmarked action; if that base action is legal, the entire marked transaction is rejected atomically and the action right is retained.
 - Ordinary movement forms include `move`, `go`, bare locations, `>`, and `->`.
 - If an ordinary requested transition is legal, it executes normally.
@@ -49,6 +51,14 @@ Intent is derived exclusively from surface syntax.
 - A valid marked-illegal transition is provisionally applied and tagged `deliberate`.
 - Players and reporters cannot type or override `a/d` intent.
 - The terminal does not announce Report availability and does not expose the internal eligibility window in `state`.
+
+### Error / violation allocation
+
+| Classification | Actions and conditions | Result |
+|---|---|---|
+| Violation candidate | `move`/relative movement except a named jump edge; `open`, `close`, `lock`; `get`, convert/combine/load/drop/pickup/steal; cultivate; knife/self/suplex/pull/wake; Aim/Fire/throw; extensions that explicitly opt in | A well-formed rule failure becomes accidental or deliberate (when marked), consumes the right, and creates a provisional case—even when it has no deterministic effect. |
+| Error only | `jump`, `jump31`, `dog`, `fly`; mode mismatches (`move` on a jump edge or `jump` on a normal edge); malformed input, unknown IDs, and missing disabled defaults | State rolls back, no `V`/Report case is made, and the right remains. |
+| Never a violation candidate | winner submission, Report/Point/RPS, `query`, `check`, `state`, `log`, `undo`, help/language/defaults, Compatibility control, and inactive-profile commands | These are controls or non-actions; each follows its own validation rule and never creates `V`. |
 
 Every deterministic illegal effect is provisionally applied and remains Report-eligible: doors/windows, HP, stun, items and chambers, Aim, cultivation/compatibility progress, other players' locations, and all other world state. A complete pre-action snapshot is retained. If an effect cannot be determined because a target/item is missing, no state object is invented; a no-effect violation is recorded.
 
@@ -169,13 +179,17 @@ Effect:
 
 Another winner, another owner action, or a destroyed door expires/prevents the reaction.
 
+Using Dog arms one hidden `fly` entitlement. The owner must win the immediately next ordinary contest and select `fly <absolute-location>` as that next ordinary action; it then reaches any named location. Any other winner, or any other consumed owner action, expires it. Its availability is never announced; only `query fly` may reveal it to the current actor.
+
 ## 13. HP, death, and disciplinary DQ
 
 - `HP <= 0` is natural death and drops inventory.
 - Ordinary play has no respawn.
 - Every confirmed violation increments the same `V`.
-- `V=3` immediately disqualifies the player without natural death and without dropping inventory.
-- If a player already has `V=2`, the next violation is confirmed at its input instant: all provisional effects roll back, `V` becomes 3, DQ occurs immediately, the action is consumed, and Report/Point/RPS are bypassed.
+- `V=3` disqualifies the player without natural death and without dropping inventory.
+- If a player already has `V=2`, the next violation is resolved at its input instant and Report/Point/RPS are bypassed.
+- With administrator DQ review **off**, all provisional effects roll back, `V` becomes 3, DQ occurs immediately, and the action is consumed.
+- With administrator DQ review **on**, play pauses at `town/admin/dq>`. `confirm` applies the DQ result. `keep` declines DQ, keeps the triggering operation valid/effective, clears its violation case, and leaves `V=2`. `retry` declines DQ, rolls back the triggering operation, leaves `V=2`, restores that player's action right, and requires a new input.
 - `ABSENT/DQ` is also not natural death.
 
 ## 14. Report
@@ -258,4 +272,4 @@ Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, de
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.3.
+- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.5.

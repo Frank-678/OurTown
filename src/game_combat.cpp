@@ -9,6 +9,15 @@ void Game::suplex(const string& name){Player& q=beginAction(name,"suplex");if(!q
 
 void Game::pullDown(const string& name,const string& target){Player& q=beginAction(name,"pull");Player& t=p(target);requireAlive(t);const auto& lo=loc(q.location);const auto& up=loc(t.location);if(up.z!=lo.z+1||up.projection!=lo.projection)throw RuleError("Pull-down requires exact vertical correspondence, one floor apart.");string old=t.location;t.location=q.location;applyStun(t,1);log.push_back(name+" pulls "+target+" down from "+old+" to "+q.location+".");finishAction(q,"pull");}
 
-void Game::dog(const string& name){Player& q=beginAction(name,"dog");if(!dogWindow.active||dogWindow.owner!=name)throw RuleError("No live Close-the-Door-and-Beat-the-Dog reaction belongs to this player.");string h=dogWindow.house,intr=dogWindow.intruder;if(name!=h)throw RuleError("Only the owner of this house may initiate Close-the-Door-and-Beat-the-Dog.");if(doors[h]==DoorState::Destroyed)throw RuleError("Destroyed door cannot support this reaction.");if(q.location!=inside(h)||p(intr).location!=outside(h))throw RuleError("The house owner must be the inside party and the intruder must be outside.");q.location=outside(h);p(intr).location=inside(h);doors[h]=DoorState::Closed;dogWindow.active=false;log.push_back(name+" uses Close-the-Door-and-Beat-the-Dog: owner -> outside, "+intr+" -> inside, door -> closed (not locked).");finishAction(q,"dog");}
+void Game::dog(const string& name){Player& q=beginAction(name,"dog");if(!dogWindow.active||dogWindow.owner!=name)throw RuleError("dog is not currently executable.");string h=dogWindow.house,intr=dogWindow.intruder;if(name!=h)throw RuleError("dog is not currently executable.");if(doors[h]==DoorState::Destroyed)throw RuleError("dog is not currently executable.");if(q.location!=inside(h)||p(intr).location!=outside(h))throw RuleError("dog is not currently executable.");q.location=outside(h);p(intr).location=inside(h);doors[h]=DoorState::Closed;dogWindow.active=false;flyWindow={true,name,turn};log.push_back(name+" uses Close-the-Door-and-Beat-the-Dog: owner -> outside, "+intr+" -> inside, door -> closed (not locked).");finishAction(q,"dog");}
+
+void Game::fly(const string& name,const string& destination){
+        Player& q=beginAction(name,"fly");
+        if(!flyWindow.active||flyWindow.owner!=name)throw RuleError("fly is not currently executable.");
+        (void)loc(destination);
+        string source=q.location;q.location=destination;flyWindow={};
+        log.push_back(name+" flies "+source+" -> "+destination+".");
+        finishAction(q,"fly");
+    }
 
 } // namespace ot

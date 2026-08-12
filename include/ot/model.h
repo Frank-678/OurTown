@@ -25,6 +25,9 @@ struct PlayerSeed {
     double hp=4;
     LanguageOptions language;
     bool termsAccepted=true;
+    // The player did not accept the term, but an administrator explicitly
+    // waived the otherwise mandatory pre-match DQ.
+    bool termsAdminOverride=false;
 };
 
 
@@ -88,6 +91,7 @@ struct Player {
     bool disqualified=false;
     bool absent=false;
     bool termsAccepted=true;
+    bool termsAdminOverride=false;
     LanguageOptions language;
     string lastOwnAction;
 
@@ -100,6 +104,12 @@ struct DogWindow {
     string intruder;
     string house;
     int openedAfterTurn=0;
+};
+
+struct FlyWindow {
+    bool active=false;
+    string owner;
+    int dogTurn=0;
 };
 
 struct CompatState {
@@ -116,6 +126,7 @@ struct WorldSnapshot {
     Phase phase=Phase::Standard;
     CompatState compat;
     DogWindow dogWindow;
+    FlyWindow flyWindow;
 };
 
 struct PendingViolation {
@@ -147,6 +158,23 @@ struct ReportCase {
 struct CallbackResult {
     string accused;
     Intent intent=Intent::Accidental;
+};
+
+enum class DqReviewReason { ThirdViolation };
+
+enum class DqReviewDecision { Confirm, KeepPriorStep, RetryPriorStep };
+
+struct PendingDqReview {
+    bool active=false;
+    DqReviewReason reason=DqReviewReason::ThirdViolation;
+    string player;
+    PendingViolation violation;
+};
+
+struct DqReviewResult {
+    DqReviewDecision decision=DqReviewDecision::Confirm;
+    string player;
+    int triggeringTurn=0;
 };
 
 struct ActionCommand {

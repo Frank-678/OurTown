@@ -8,7 +8,11 @@ string Terminal::auditStateFingerprint() const{
              <<";accused="<<game.pendingViolation.accused
              <<";intent="<<intentName(game.pendingViolation.intent)
              <<";operation="<<game.pendingViolation.operation<<'\n';
-        state<<"automatic_third_strike="<<(game.automaticThirdStrikeResolved?"yes":"no")<<'\n';
+        state<<"pending_dq_review="<<(game.pendingDqReview.active?"yes":"no")
+             <<";player="<<game.pendingDqReview.player
+             <<";operation="<<game.pendingDqReview.violation.operation<<'\n';
+        state<<"internal_dog_window="<<(game.dogWindow.active?"yes":"no")<<";owner="<<game.dogWindow.owner
+             <<";internal_fly_window="<<(game.flyWindow.active?"yes":"no")<<";owner="<<game.flyWindow.owner<<'\n';
         if(extensions)for(const auto& extension:extensions->ordered()){auto metadata=extension->metadata();state<<"extension="<<lower(metadata.id)<<'@'<<metadata.version<<";api="<<metadata.apiVersion<<";priority="<<metadata.priority<<'\n';}
         return fingerprintText(state.str());
     }
@@ -65,7 +69,7 @@ filesystem::path Terminal::saveAuditLog(filesystem::path target) const{
             out<<",\"actor_name\":"<<(op.actor.empty()?"null":"\""+jsonEscape(op.actor)+"\"")<<",\"raw_input\":\""<<jsonEscape(op.rawInput)<<"\",\"normalized_input\":\""<<jsonEscape(op.normalizedInput)<<"\",\"classification\":\""<<jsonEscape(op.classification)<<"\",\"outcome\":\""<<jsonEscape(op.outcome)<<"\",\"detail\":\""<<jsonEscape(op.detail)<<"\",\"action_right_consumed\":"<<(op.actionRightConsumed?"true":"false")<<",\"state_changed\":"<<(op.beforeStateFingerprint!=op.afterStateFingerprint?"true":"false")<<",\"before_state_fingerprint\":\""<<op.beforeStateFingerprint<<"\",\"after_state_fingerprint\":\""<<op.afterStateFingerprint<<"\",\"related_event_ids\":[";
             for(size_t i=0;i<op.relatedEventIds.size();++i){if(i)out<<',';out<<'"'<<op.relatedEventIds[i]<<'"';}out<<"]}\n";
         }
-        for(const auto& e:game.log.entries())out<<"{\"record_type\":\"event\",\"schema\":\"our-town-audit/2.0\",\"match_id\":\""<<jsonEscape(game.log.matchId())<<"\",\"event_id\":\""<<jsonEscape(e.eventId)<<"\",\"sequence\":"<<e.sequence<<",\"timestamp_utc\":\""<<e.timestampUtc<<"\",\"turn_id\":\"TURN-"<<setw(6)<<setfill('0')<<e.turn<<"\",\"message\":\""<<jsonEscape(e.message)<<"\"}\n";
+        for(const auto& e:game.log.entries())out<<"{\"record_type\":\"event\",\"schema\":\"our-town-audit/2.0\",\"match_id\":\""<<jsonEscape(game.log.matchId())<<"\",\"event_id\":\""<<jsonEscape(e.eventId)<<"\",\"sequence\":"<<e.sequence<<",\"timestamp_utc\":\""<<e.timestampUtc<<"\",\"turn_id\":\"TURN-"<<setw(6)<<setfill('0')<<e.turn<<"\",\"visibility\":\""<<(e.publicVisible?"public":"internal")<<"\",\"message\":\""<<jsonEscape(e.message)<<"\"}\n";
         out<<"{\"record_type\":\"final_state\",\"schema\":\"our-town-audit/2.0\",\"match_id\":\""<<jsonEscape(game.log.matchId())<<"\",\"state_fingerprint\":\""<<auditStateFingerprint()<<"\",\"public_state\":\""<<jsonEscape(game.publicState())<<"\"}\n";
         out.close();if(!out)throw runtime_error("Failed while writing audit log: "+target.string());return filesystem::absolute(target);
     }

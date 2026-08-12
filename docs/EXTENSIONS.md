@@ -47,7 +47,7 @@ Planned registries can cover content definitions, scenario directives, localizat
 An installed build exports `OurTown::Core` and `OurTown::Cli` with same-major version compatibility. A standalone first-party module can therefore own its executable and registry:
 
 ```cmake
-find_package(OurTown 2.3 REQUIRED)
+find_package(OurTown 2.5 REQUIRED)
 add_executable(my_game main.cpp)
 target_link_libraries(my_game PRIVATE OurTown::Cli)
 ```

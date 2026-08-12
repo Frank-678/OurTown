@@ -1,6 +1,6 @@
-# Our Town C++ Terminal v2.3
+# Our Town C++ Terminal v2.5
 
-C++17 rules engine and interpreter for **Our Town Language (OTL) 1.3**. No third-party dependency is required.
+C++17 rules engine and interpreter for **Our Town Language (OTL) 1.5**. The rules engine and terminal build without third-party libraries; the optional experimental Linux/X11 graphical frontend uses the system X11 development package.
 
 ## Build and verify
 
@@ -17,12 +17,24 @@ make test
 make our_town
 ```
 
+## Optional graphical interface
+
+The graphical frontend is deliberately only a command-window UI: it draws the authoritative engine's output in a window and accepts the same OTL commands. It does not duplicate rules or infer capability status.
+
+```bash
+./our_town                 # asks whether to enable it for an interactive match
+./our_town --gui on        # enable explicitly
+./our_town --gui off       # force terminal mode
+```
+
+On Arch Linux, install `libx11` before compiling to include it. When X11 headers are unavailable, `make` and CMake keep building the terminal executable and `--gui on` reports that this frontend is unavailable.
+
 The canonical build compiles `OurTown::Core` (platform-neutral rules/scenario/audit/extensions), `OurTown::Cli` (terminal frontend), the executable, and a separate test target. The tiny `our_town.cpp` remains only as a compatibility amalgamation for one-command builds.
 
 Installed consumers can use stable exported targets:
 
 ```cmake
-find_package(OurTown 2.3 REQUIRED)
+find_package(OurTown 2.5 REQUIRED)
 target_link_libraries(my_frontend PRIVATE OurTown::Core) # or OurTown::Cli
 ```
 
@@ -36,7 +48,7 @@ Rules are split by feature under `src/game_*.cpp`; terminal responsibilities are
 
 ## Start a match
 
-Interactive setup asks for N/K, team names, each player's independent HP, and each player's parameter-default setting. The final step presents the mandatory civilized-play term; refusal produces `ABSENT/DQ` before turn 1.
+Interactive setup first asks whether administrator DQ review is enabled, then collects N/K, team names, each player's independent HP, and each player's parameter-default setting. The final step presents the mandatory civilized-play term. A refusal produces `ABSENT/DQ` before turn 1 when review is off; when it is on, the administrator chooses `confirm`, `keep`, or `retry`.
 
 ```bash
 ./our_town
@@ -98,10 +110,10 @@ t1.out | tower.1.out  # exterior ground position
 
 - Ground movement reaches `t1.out`; entering is `t1.out -> t1.in`.
 - Only `t1.in` connects upward to `t2`.
-- `t2 -> t1.out` is a one-way no-damage jump.
+- `t2 -> t1.out` is a one-way no-damage jump, written `jump t1.out` rather than `move t1.out`.
 - `t2 -> t1.in` is the ordinary one-floor descent.
 
-Actor-relative movement is available through `up`, `down`, `in`, and `out`. For example, `up` maps `X.in -> X.roof`, `t1.in -> t2`, and `t2 -> t3`; `down` reverses those vertical links. `in/out` cross a house entrance or the `t1.out <-> t1.in` boundary. A relative word with no destination from the actor's current position is a well-formed illegal action and follows the normal violation/Report transaction.
+Actor-relative movement is available through `up`, `down`, `in`, and `out`. For example, `up` maps `X.in -> X.roof`, `t1.in -> t2`, and `t2 -> t3`; `down` reverses those vertical links. `in/out` cross a house entrance or the `t1.out <-> t1.in` boundary. `jump <location>` exclusively owns the directed jump edges (`t2 -> t1.out`, roof -> own outside, `t3 -> roof`, `t3 -> t1.in`); using `move` on such an edge is an error, not a violation.
 
 The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
 
@@ -109,7 +121,9 @@ The runtime never announces Report availability. If the next contest winner is e
 - the violating action right remains spent, forcing that corrected turn to be skipped;
 - the submitted next-contest winner receives the current action right if eligible.
 
-Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. On an accused-wins C-class result, the full snapshot is restored and only the accused's own resulting position may survive. At `V=2`, the next violation immediately rolls back, sets `V=3`, DQs the player, and bypasses Report/RPS.
+Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. On an accused-wins C-class result, the full snapshot is restored and only the accused's own resulting position may survive. Setup (or `--admin-dq-review on|off`) selects the `V=2` third-strike policy: off applies immediate rollback / `V=3` / DQ; on pauses for administrator `confirm`, `keep`, or `retry`.
+
+Dog and Fly are hidden-window abilities: the terminal never announces Dog or Fly availability. After a legal Dog, the same player may use `fly <absolute-location>` as their immediately next ordinary action if they win that next contest. `query dog` and `query fly` reveal only the current actor's capability on demand.
 
 ## Ordered gunfire
 
@@ -226,7 +240,7 @@ Missing player state defaults to HP 4/4, own interior, S/V=0, M=3, defaults on, 
 
 ## Complete audit log
 
-Every input line is recorded, including help/check/meta input, errors, winner submissions, actions, Report/RPS, and end-log choices. Each operation stores exact raw and normalized input, strict IDs/timestamps, prompt and actor, outcome, action-right consumption, before/after state fingerprints, and related event IDs.
+Every input line is recorded, including help/check/meta input, errors, winner submissions, actions, Report/RPS, and end-log choices. Each operation stores exact raw and normalized input, strict IDs/timestamps, prompt and actor, outcome, action-right consumption, before/after state fingerprints, and related event IDs. Hidden Dog/Fly eligibility transitions are not rendered as audit events; query them explicitly when needed.
 
 At match conclusion choose show, save, both, or neither. Saved JSONL uses schema `our-town-audit/2.0`; the default name is `our_town_<match_id>.jsonl`, or enter a file/directory path.
 
@@ -246,13 +260,14 @@ ASCII and full-width punctuation are equivalent.
 ## Free shell statements
 
 ```text
-check(...) | state | me | map | log [N] | undo
+check(...) | query dog|fly | query move <loc> | query jump <loc>
+query me|state|map|log [N] | state | me | map | log [N] | undo
 language | symbols | defaults | help | quit
 ```
 
 See `LANGUAGE.md` for the normative type system, grammar, normalization, defaults, and CALLBACK flow. See `RULES.md` for game semantics.
 
-## Explicitly inactive in Core v2.3
+## Explicitly inactive in Core v2.5
 
 - Church prayer/random-effect table (`church` remains an ordinary location)
 - Identity/role victory

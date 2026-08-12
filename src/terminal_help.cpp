@@ -16,7 +16,7 @@ void Terminal::printHelp() const{
                 <<"Universal explicit forms are shown first; conditional shortcuts are grouped below.\n";
         }
         cout << R"HELP(
-=== Our Town Language OTL/1.3 ===
+=== Our Town Language OTL/1.5 ===
 Every accepted surface form is normalized to one canonical action before rules execute.
 ASCII and full-width ！ ？ ～ ｜ ， ： （ ） ＃ ＋ － ＞ ＜ ＠ are equivalent.
 
@@ -40,7 +40,9 @@ Movement and structures
   up | down | in | out              actor-relative movement
   t1 | t1.in | t1.out | t2 | t3    t1 defaults to t1.in
   open B | door B open | B door open | B open door
-  jump31 | jump | j31
+  jump t1.out | jump B.roof | jump t1.in
+  jump31 | j31                       legacy shorthand for jump t1.in from t3
+  fly church | fly t1.out | fly t3   requires an eligible, immediately preceding Dog action
   dog | ctdbd | !!door
 
 Items
@@ -123,7 +125,8 @@ Defaults disabled for the current player
         cout << R"HELP(
 
 Free shell statements
-  check(...) | state | me | map | log [20] | undo | language | symbols | defaults | help | quit
+  check(...) | query dog|fly | query move <loc> | query jump <loc>
+  query me|state|map|log [N] | state | me | map | log [20] | undo | language | symbols | defaults | help | quit
   'defaults' shows each player's immutable pre-match parameter-default setting.
 
 Inactive by explicit design in this profile: Church prayer table, identity victory,
@@ -156,12 +159,44 @@ void Terminal::printDefaultSettings() const{cout<<"Per-player parameter defaults
 
 void Terminal::printMe(const string& a) const{cout<<game.p(a).name<<" => "<<game.publicState();}
 
-void Terminal::printLog(int n) const{int s=max(0,(int)game.log.size()-n);for(int i=s;i<(int)game.log.size();++i)cout<<"  ["<<i+1<<"] "<<game.log[i]<<"\n";}
+void Terminal::printLog(int n) const{int s=max(0,(int)game.log.size()-n);for(int i=s;i<(int)game.log.size();++i)if(game.log.isPublic(i))cout<<"  ["<<i+1<<"] "<<game.log[i]<<"\n";}
+
+void Terminal::printQuery(const vector<string>& parts) const{
+        if(parts.size()<2)throw CommandError("Usage: query dog|fly | query move <location> | query jump <location> | query me|state|map|log [N].");
+        string subject=lower(parts[1]);
+        if(subject=="me"){if(!actionActor)throw RuleError("No current action-right holder.");printMe(*actionActor);return;}
+        if(subject=="state"){cout<<game.publicState();return;}
+        if(subject=="map"){printMap();return;}
+        if(subject=="log"){int count=20;if(parts.size()==3)count=stoi(parts[2]);else if(parts.size()!=2)throw CommandError("Usage: query log [N].");printLog(count);return;}
+        if(!actionActor)throw RuleError("No current action-right holder. Query an actor-independent subject or wait for an action right.");
+        const string& actor=*actionActor;
+        if(subject=="dog"||subject=="fly"){
+            bool available=subject=="dog"?(game.dogWindow.active&&game.dogWindow.owner==actor):(game.flyWindow.active&&game.flyWindow.owner==actor);
+            cout<<"QUERY "<<subject<<": "<<(available?"available.":"unavailable.")<<"\n";
+            return;
+        }
+        if((subject=="move"||subject=="jump")){
+            if(parts.size()!=3)throw CommandError("Usage: query "+subject+" <location>.");
+            string dst=resolveMovementTarget(actor,parts[2]);const string& src=game.p(actor).location;
+            if(subject=="move"){
+                if(game.canMove(src,dst))cout<<"QUERY move: legal.\n";
+                else if(game.canJump(src,dst))cout<<"QUERY move: unavailable; this edge requires jump.\n";
+                else cout<<"QUERY move: unavailable.\n";
+            }else{
+                if(game.canJump(src,dst))cout<<"QUERY jump: legal.\n";
+                else if(game.canMove(src,dst))cout<<"QUERY jump: unavailable; this edge requires move.\n";
+                else cout<<"QUERY jump: unavailable.\n";
+            }
+            return;
+        }
+        throw CommandError("Unknown query subject. Use query dog|fly|move|jump|me|state|map|log.");
+    }
 
 bool Terminal::meta(const vector<string>& parts){
         if(parts.empty()) return true;
         string c=lower(parts[0]);
         if(c=="help"||c=="?"||c==":help"){printHelp();return true;}
+        if(c=="query"||c=="inspect"){printQuery(parts);return true;}
         if(c=="defaults"){printDefaultSettings();return true;}
         if(c=="language"||c=="lang"||c=="syntax"||c=="grammar"||c=="symbols"||c=="rules"){printLanguage();cout<<"Use 'help' for the executable surface forms; LANGUAGE.md contains the normative grammar and type system.\n";return true;}
         if(c=="state"||c=="status"||c==":state"){cout<<game.publicState();return true;}

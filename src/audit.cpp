@@ -3,8 +3,9 @@
 namespace ot {
 AuditLog::AuditLog():matchId_(newMatchId()){}
 void AuditLog::setTurn(int turn){currentTurn_=turn;} const string& AuditLog::matchId() const{return matchId_;}
-void AuditLog::push_back(const string& message){uint64_t seq=nextSequence_++;ostringstream id;id<<matchId_<<"-EVT-"<<setw(8)<<setfill('0')<<seq;entries_.push_back({seq,id.str(),utcTimestampNow(),currentTurn_,message});}
+void AuditLog::push_back(const string& message,bool publicVisible){uint64_t seq=nextSequence_++;ostringstream id;id<<matchId_<<"-EVT-"<<setw(8)<<setfill('0')<<seq;entries_.push_back({seq,id.str(),utcTimestampNow(),currentTurn_,message,publicVisible});}
 size_t AuditLog::size() const{return entries_.size();} bool AuditLog::empty() const{return entries_.empty();}
+bool AuditLog::isPublic(size_t i) const{return entries_.at(i).publicVisible;}
 string AuditLog::format(size_t i) const{const auto& e=entries_.at(i);ostringstream o;o<<'['<<e.timestampUtc<<"] [match_id="<<matchId_<<"] [event_id="<<e.eventId<<"] [turn_id=TURN-"<<setw(6)<<setfill('0')<<e.turn<<"] "<<e.message;return o.str();}
 string AuditLog::operator[](size_t i) const{return format(i);} string AuditLog::back() const{return format(entries_.size()-1);} const vector<AuditEntry>& AuditLog::entries() const{return entries_;}
 OperationAudit::OperationAudit(string matchId):matchId_(std::move(matchId)){}

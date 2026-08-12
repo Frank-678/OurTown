@@ -1,5 +1,6 @@
 #include "ot/self_test.h"
 #include "ot/scenario.h"
+#include "ot/setup.h"
 #include "ot/terminal.h"
 namespace ot {
 void selfTest() {
@@ -36,13 +37,13 @@ void selfTest() {
         g.move("A",Game::roof("B"));
 
         // Roof -> outside and tower.3 -> roof are one-way jumps.
-        g.move("A",Game::outside("B"));
+        g.jump("A",Game::outside("B"));
         bool outsideToRoofRejected=false;
-        try { g.move("A",Game::roof("B")); } catch(const RuleError&) { outsideToRoofRejected=true; }
+        try { g.jump("A",Game::roof("B")); } catch(const CommandError&) { outsideToRoofRejected=true; }
         if(!outsideToRoofRejected) throw runtime_error("outside-to-roof reverse jump was accepted");
 
         g.p("A").location=Game::tower(3);
-        g.move("A",Game::roof("B"));
+        g.jump("A",Game::roof("B"));
         bool roofToTowerRejected=false;
         try { g.move("A",Game::tower(3)); } catch(const RuleError&) { roofToTowerRejected=true; }
         if(!roofToTowerRejected) throw runtime_error("roof-to-tower.3 reverse jump was accepted");
@@ -173,12 +174,12 @@ void selfTest() {
         if(g.p("A").location!=Game::inside("A")||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
             throw runtime_error("D-class correction failed");
     }
-    // 13. Third confirmed violation disqualifies without dropping inventory.
+    // 13. A confirmed DQ preserves inventory rather than treating it as natural death.
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},10);
         g.phase=Phase::Standard;
         g.getGun("A");
-        g.addViolation(g.p("A"));g.addViolation(g.p("A"));g.addViolation(g.p("A"));
+        g.p("A").violations=3;g.disqualifyIfThird(g.p("A"));
         if(g.p("A").alive||!g.p("A").disqualified||g.p("A").inventory.empty())
             throw runtime_error("third-violation DQ semantics failed");
     }
@@ -313,10 +314,10 @@ void selfTest() {
     }
     // 31. Accused-wins C-class keeps only self-position and rolls back mixed HP effects.
     {
-        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","jump31");
-        if(t.inspectGame().p("A").location!=Game::tower(1)||fabs(t.inspectGame().p("A").hp-3)>1e-9)throw runtime_error("provisional jump31 effect failed");
+        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","move t3");
+        if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9)throw runtime_error("provisional self-position effect failed");
         t.parseReportGlobal("rep B A");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
-        if(t.inspectGame().p("A").location!=Game::tower(1)||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().p("A").violations!=1||fabs(t.inspectGame().p("B").hp-3.5)>1e-9)throw runtime_error("C-class self-position-only preservation failed");
+        if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().p("A").violations!=1||fabs(t.inspectGame().p("B").hp-3.5)>1e-9)throw runtime_error("C-class self-position-only preservation failed");
     }
     // 32. Reporter win restores the complete snapshot, then applies accidental penalties/right restoration.
     {
@@ -328,10 +329,21 @@ void selfTest() {
         vector<PlayerSeed> seeds={{"A","r",4,{false},true},{"B","b",4,{true},true},{"C","g",4,{true},true}};Terminal t{Game(seeds)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");bool omitted=t.executeAction("A","get");bool malformed=t.executeAction("A","open B extra");bool violation=t.executeAction("A","open B");cout.rdbuf(old);
         if(omitted||malformed||!violation||!t.inspectGame().pendingViolation.active)throw runtime_error("command-error versus rule-violation boundary failed");
     }
-    // 34. A violation committed at V=2 is rolled back and produces immediate DQ without Report/RPS.
+    // 34. A V=2 violation is suspended for administrator DQ review; each decision is deterministic.
     {
-        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.getGun("A");g.addViolation(g.p("A"));g.addViolation(g.p("A"));Terminal t{g};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");bool consumed=t.executeAction("A","open B");cout.rdbuf(old);
-        if(!consumed||t.inspectGame().p("A").alive||!t.inspectGame().p("A").disqualified||t.inspectGame().p("A").violations!=3||t.inspectGame().p("A").inventory.empty()||t.inspectGame().doors.at("B")!=DoorState::Closed||t.inspectGame().pendingViolation.active||t.inspectGame().reportCase.active||out.str().find("AUTOMATIC THIRD-STRIKE DQ")==string::npos)throw runtime_error("automatic third-strike DQ failed");
+        auto makeV2=[](){Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.administratorDqReviewEnabled=true;g.phase=Phase::Standard;g.getGun("A");g.addViolation(g.p("A"));g.addViolation(g.p("A"));return g;};
+        {
+            Terminal t{makeV2()};istringstream input("A\nopen B\nconfirm\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            if(t.inspectGame().p("A").alive||!t.inspectGame().p("A").disqualified||t.inspectGame().p("A").violations!=3||t.inspectGame().doors.at("B")!=DoorState::Closed||t.inspectGame().pendingViolation.active||t.inspectGame().pendingDqReview.active||out.str().find("ADMINISTRATOR DQ REVIEW REQUIRED")==string::npos)throw runtime_error("administrator-confirmed third-strike DQ failed");
+        }
+        {
+            Terminal t{makeV2()};istringstream input("A\nopen B\nkeep\nC\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            if(!t.inspectGame().p("A").alive||t.inspectGame().p("A").violations!=2||t.inspectGame().doors.at("B")!=DoorState::Open||t.inspectGame().pendingViolation.active||t.inspectGame().pendingDqReview.active||t.currentActionActor()!=optional<string>("C"))throw runtime_error("administrator keep-prior-step DQ override failed");
+        }
+        {
+            Terminal t{makeV2()};istringstream input("A\nopen B\nretry\nopen A\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+            if(!t.inspectGame().p("A").alive||t.inspectGame().p("A").violations!=2||t.inspectGame().doors.at("B")!=DoorState::Closed||t.inspectGame().doors.at("A")!=DoorState::Open||t.inspectGame().turn!=2||t.currentActionActor())throw runtime_error("administrator retry-prior-step DQ override failed");
+        }
     }
     // 35. Audit entries carry strict match/event/turn IDs and RFC3339-microsecond UTC timestamps.
     {
@@ -392,8 +404,8 @@ void selfTest() {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;
         if(Game::tower(1)==Game::towerOutside()||!g.canMove(Game::towerOutside(),Game::tower(1))||!g.canMove(Game::tower(1),Game::tower(2))||g.canMove(Game::towerOutside(),Game::tower(2))||g.canMove("arena",Game::tower(1)))
             throw runtime_error("tower.1 inside/outside topology failed");
-        if(!g.canMove(Game::tower(2),Game::towerOutside()))throw runtime_error("tower.2 no-damage outside jump missing");
-        g.p("A").location=Game::tower(2);double hp=g.p("A").hp;g.move("A",Game::towerOutside());
+        if(g.canMove(Game::tower(2),Game::towerOutside())||!g.canJump(Game::tower(2),Game::towerOutside()))throw runtime_error("tower.2 no-damage outside jump topology failed");
+        g.p("A").location=Game::tower(2);double hp=g.p("A").hp;g.jump("A",Game::towerOutside());
         if(g.p("A").location!=Game::towerOutside()||fabs(g.p("A").hp-hp)>1e-9)throw runtime_error("tower.2 outside jump damaged or mislocated actor");
     }
     // 40. Relative movement is actor-scoped; marked legal relative actions are atomically rejected.
@@ -425,7 +437,50 @@ void selfTest() {
         auto registry=make_shared<ExtensionRegistry>();registry->registerExtension(make_shared<MarkerTrap>());Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4),"A",registry};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());bool accepted=t.executeAction("A","cheat probe");cout.rdbuf(old);
         if(accepted||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().pendingViolation.active)throw runtime_error("extension manufactured illegality from deliberate marker");
     }
-    cout<<"ALL SELF-TESTS PASSED (42 rule groups)\n";
+    // 43. Jump edges require jump; a move spelling is an error, never a Reportable violation.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.p("A").location=Game::tower(2);Terminal t{g,"A"};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());
+        bool moveConsumed=t.executeAction("A","move t1.out");bool markedMoveConsumed=t.executeAction("A","cheat move t1.out");bool jumpConsumed=t.executeAction("A","jump t1.out");cout.rdbuf(old);
+        if(moveConsumed||markedMoveConsumed||!jumpConsumed||t.inspectGame().p("A").location!=Game::towerOutside()||t.inspectGame().pendingViolation.active||out.str().find("jump-only edge") == string::npos)throw runtime_error("jump/move action-type boundary failed");
+    }
+    // 44. Dog capability state is internal until the owner explicitly queries it.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.p("B").location=Game::outside("A");Terminal t{g};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("B");t.executeAction("B","open A");t.grant("A");string unsolicited=out.str();out.str("");out.clear();t.meta({"query","dog"});string queried=out.str();out.str("");out.clear();t.meta({"state"});string state=out.str();cout.rdbuf(old);
+        if(!t.inspectGame().dogWindow.active||unsolicited.find("armed")!=string::npos||unsolicited.find("Dog reaction is available")!=string::npos||queried.find("available") == string::npos||state.find("dog-window")!=string::npos)throw runtime_error("dog capability leaked without explicit query");
+        Terminal unavailable{Game({{"A","r"},{"B","b"},{"C","g"}},4),"A"};ostringstream unavailableOut;old=cout.rdbuf(unavailableOut.rdbuf());bool consumed=unavailable.executeAction("A","dog");cout.rdbuf(old);
+        if(consumed||unavailable.inspectGame().pendingViolation.active||unavailableOut.str().find("dog is not currently executable")==string::npos)throw runtime_error("unavailable Dog was not an ordinary error");
+    }
+    // 45. The administrator DQ setting governs whether the legacy automatic path is used.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.addViolation(g.p("A"));g.addViolation(g.p("A"));Terminal t{g};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");bool consumed=t.executeAction("A","open B");cout.rdbuf(old);
+        if(!consumed||t.inspectGame().p("A").alive||!t.inspectGame().p("A").disqualified||t.inspectGame().p("A").violations!=3||t.inspectGame().pendingDqReview.active||out.str().find("AUTOMATIC THIRD-STRIKE DQ")==string::npos)throw runtime_error("disabled administrator DQ review did not retain automatic path");
+    }
+    // 46. Dog grants exactly one hidden, next-own-action fly entitlement.
+    {
+        Game g({{"A","r"},{"B","b"},{"C","g"}},4);g.phase=Phase::Standard;g.p("B").location=Game::outside("A");Terminal t{g};istringstream input("B\nopen A\nA\ndog\nA\nquery fly\nfly church\nquit\n");ostringstream out;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(out.rdbuf());t.run();cin.rdbuf(oldIn);cout.rdbuf(oldOut);
+        if(t.inspectGame().p("A").location!="church"||t.inspectGame().flyWindow.active||out.str().find("QUERY fly: available.")==string::npos||out.str().find("fly window armed")!=string::npos)throw runtime_error("dog-to-fly entitlement flow failed");
+        for(const auto& event:t.inspectGame().log.entries())if(event.message.find("window armed")!=string::npos||event.message.find("window expired")!=string::npos)throw runtime_error("Dog/Fly eligibility leaked into the event log");
+        Game direct({{"A","r"},{"B","b"},{"C","g"}},4);direct.phase=Phase::Standard;Terminal invalid{direct,"A"};ostringstream invalidOut;streambuf* directOld=cout.rdbuf(invalidOut.rdbuf());bool accepted=invalid.executeAction("A","fly church");cout.rdbuf(directOld);
+        if(accepted||invalid.inspectGame().pendingViolation.active||invalidOut.str().find("not currently executable")==string::npos)throw runtime_error("unarmed fly was not an ordinary error");
+        auto scenario=parseScenarioCode("OTMAP/1\nplayer A team=red loc=church\nplayer B team=blue\nfly-window owner=A\ndq-review on\naction-right A\n");
+        if(!scenario.game.flyWindow.active||scenario.game.flyWindow.owner!="A"||!scenario.game.administratorDqReviewEnabled)throw runtime_error("OTMAP fly/DQ review restoration failed");
+    }
+    // 47. Pre-match term refusal receives the same enabled administrator choices.
+    {
+        auto collect=[&](const string& script,bool review){
+            vector<PlayerSeed> roster={{"A","r",4,{true},true},{"B","b",4,{true},true}};
+            istringstream input(script);ostringstream output;streambuf* oldIn=cin.rdbuf(input.rdbuf());streambuf* oldOut=cout.rdbuf(output.rdbuf());collectTerms(roster,review);cin.rdbuf(oldIn);cout.rdbuf(oldOut);return roster;
+        };
+        auto confirmed=collect("no\nconfirm\nAGREE\n",true);Game confirmedGame(confirmed);
+        if(confirmed[0].termsAccepted||confirmed[0].termsAdminOverride||confirmedGame.p("A").alive||!confirmedGame.p("A").absent)throw runtime_error("pre-match administrator confirm DQ failed");
+        auto kept=collect("no\nkeep\nAGREE\n",true);Game keptGame(kept);
+        if(kept[0].termsAccepted||!kept[0].termsAdminOverride||!keptGame.p("A").alive||keptGame.p("A").absent)throw runtime_error("pre-match administrator keep override failed");
+        auto retried=collect("no\nretry\nAGREE\nAGREE\n",true);Game retriedGame(retried);
+        if(!retried[0].termsAccepted||retried[0].termsAdminOverride||!retriedGame.p("A").alive)throw runtime_error("pre-match administrator retry failed");
+        auto automatic=collect("no\nAGREE\n",false);Game automaticGame(automatic);
+        if(automatic[0].termsAccepted||automatic[0].termsAdminOverride||automaticGame.p("A").alive||!automaticGame.p("A").absent)throw runtime_error("pre-match automatic DQ policy failed");
+    }
+    cout<<"ALL SELF-TESTS PASSED (47 rule groups)\n";
 }
 
 } // namespace ot

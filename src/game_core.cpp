@@ -15,9 +15,14 @@ Game::Game(const vector<PlayerSeed>& roster){
         for (const auto& seed:roster) {
             if(seed.hp<=0)throw RuleError("Every player's initial HP must be positive.");
             Player p; p.name=seed.name; p.team=seed.team; p.hp=seed.hp; p.initialHp=seed.hp; p.location=inside(seed.name);
-            p.language=seed.language;p.termsAccepted=seed.termsAccepted;
-            if(!seed.termsAccepted){p.alive=false;p.disqualified=true;p.absent=true;}
+            p.language=seed.language;p.termsAccepted=seed.termsAccepted;p.termsAdminOverride=seed.termsAdminOverride;
+            if(!seed.termsAccepted&&!seed.termsAdminOverride){p.alive=false;p.disqualified=true;p.absent=true;}
             players[seed.name]=p;
+            if(!seed.termsAccepted){
+                log.push_back(seed.termsAdminOverride
+                    ? "Administrator waived pre-match ABSENT/DQ after "+seed.name+" declined the civilized-play term."
+                    : "Pre-match ABSENT/DQ for "+seed.name+" after term non-acceptance.");
+            }
         }
         ground[tower(3)].push_back(makeItem(ItemKind::Wand));
         int present=0;for(const auto& [_,q]:players)if(q.alive)present++;
@@ -29,12 +34,12 @@ Game::Game(const vector<tuple<string,string,double>>& roster):Game(seededRoster(
 Game::Game(const vector<pair<string,string>>& roster,double hp):Game(uniformRoster(roster,hp)){}
 
 WorldSnapshot Game::worldSnapshot() const{
-        return {doors,windows,players,ground,nextItemId,phase,compat,dogWindow};
+        return {doors,windows,players,ground,nextItemId,phase,compat,dogWindow,flyWindow};
     }
 
 void Game::restoreWorld(const WorldSnapshot& s){
         doors=s.doors;windows=s.windows;players=s.players;ground=s.ground;
-        nextItemId=s.nextItemId;phase=s.phase;compat=s.compat;dogWindow=s.dogWindow;
+        nextItemId=s.nextItemId;phase=s.phase;compat=s.compat;dogWindow=s.dogWindow;flyWindow=s.flyWindow;
     }
 
 string Game::inside(const string& h){return h+":inside";}
@@ -123,7 +128,6 @@ void Game::disqualifyIfThird(Player& q){
 void Game::addViolation(Player& q){
         q.violations++;
         log.push_back(q.name+" confirmed violation count -> V="+to_string(q.violations)+".");
-        disqualifyIfThird(q);
     }
 
 Item& Game::item(Player& q, int id){

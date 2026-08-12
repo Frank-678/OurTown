@@ -90,7 +90,7 @@ ScenarioSetup parseScenarioCode(const string& code){
     if(!header)throw RuleError("Empty scenario: expected OTMAP/1.");
     if(specs.size()<2)throw RuleError("OTMAP requires at least two player declarations.");
     set<string> teams;vector<PlayerSeed> roster;for(const string& name:playerOrder){auto& s=specs[name];teams.insert(lower(s.team));roster.push_back({s.name,s.team,s.initialHp,{s.defaults},true});}if(teams.size()<2)throw RuleError("OTMAP requires at least two declared teams.");
-    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.pendingViolation={};game.reportCase={};game.restoredActionRight.reset();game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
+    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.flyWindow={};game.pendingViolation={};game.pendingDqReview={};game.reportCase={};game.restoredActionRight.reset();game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
     for(const string& name:playerOrder){auto& source=specs[name];Player& player=game.p(name);player.hp=source.hp;player.initialHp=source.initialHp;player.location=resolveLocationToken(game,source.location);player.stun=source.stun;player.stunCap=source.stunCap;player.violations=source.violations;player.cultivationCount=source.cultivation;player.lastOwnAction=source.lastOwnAction;player.inventory.clear();player.aim.reset();player.alive=true;player.disqualified=false;player.absent=false;string status=source.status;
         if(status=="dead"){player.alive=false;player.hp=0;}
         else if(status=="dq"){player.alive=false;player.disqualified=true;}
@@ -104,6 +104,7 @@ ScenarioSetup parseScenarioCode(const string& code){
     int nextAuto=1;optional<string> actionActor;optional<int> compatStep;string compatLast;
     for(const auto& d:directives){const auto& words=d.words;string command=lower(words[0]);
         if(command=="phase"){if(words.size()!=2)throw RuleError("OTMAP line "+to_string(d.line)+": phase standard|compatibility.");string value=lower(words[1]);if(value=="standard")game.phase=Phase::Standard;else if(value=="compatibility"||value=="compat")game.phase=Phase::Compatibility;else throw RuleError("OTMAP line "+to_string(d.line)+": unknown phase.");}
+        else if(command=="dq-review"){if(words.size()!=2)throw RuleError("OTMAP line "+to_string(d.line)+": dq-review on|off.");game.administratorDqReviewEnabled=scenarioOnOff(words[1],d.line);}
         else if(command=="turn"){if(words.size()!=2)throw RuleError("OTMAP line "+to_string(d.line)+": turn requires one positive integer.");game.turn=scenarioNonnegativeInt(words[1],"turn",d.line);if(game.turn<1)throw RuleError("OTMAP line "+to_string(d.line)+": turn starts at 1.");}
         else if(command=="door"||command=="window"){
             if(words.size()!=3)throw RuleError("OTMAP line "+to_string(d.line)+": "+command+" requires house and state.");
@@ -118,11 +119,16 @@ ScenarioSetup parseScenarioCode(const string& code){
         else if(command=="compat"){if(words.size()<2||words.size()>3)throw RuleError("OTMAP line "+to_string(d.line)+": compat STEP [last=PLAYER].");compatStep=scenarioNonnegativeInt(words[1],"compat step",d.line);if(*compatStep>3)throw RuleError("OTMAP line "+to_string(d.line)+": compat step is 0..3.");if(words.size()==3){auto field=scenarioField(words[2],d.line);if(field.first!="last")throw RuleError("OTMAP line "+to_string(d.line)+": expected last=PLAYER.");compatLast=resolvePlayerToken(game,field.second);}}
         else if(command=="dog-window"){
             map<string,string> fields;for(size_t i=1;i<words.size();++i){auto field=scenarioField(words[i],d.line);fields[field.first]=field.second;}if(!fields.count("owner")||!fields.count("intruder")||!fields.count("house"))throw RuleError("OTMAP line "+to_string(d.line)+": dog-window owner=A intruder=B house=A.");game.dogWindow={true,resolvePlayerToken(game,fields["owner"]),resolvePlayerToken(game,fields["intruder"]),resolveHouseToken(game,fields["house"]),game.turn};}
+        else if(command=="fly-window"){
+            if(words.size()!=2)throw RuleError("OTMAP line "+to_string(d.line)+": fly-window owner=PLAYER.");
+            auto field=scenarioField(words[1],d.line);if(field.first!="owner")throw RuleError("OTMAP line "+to_string(d.line)+": fly-window owner=PLAYER.");
+            game.flyWindow={true,resolvePlayerToken(game,field.second),game.turn};}
         else throw RuleError("OTMAP line "+to_string(d.line)+": unknown directive '"+words[0]+"'.");
     }
     game.nextItemId=max(nextAuto,usedIds.empty()?1:*usedIds.rbegin()+1);if(compatStep){game.compat.step=*compatStep;game.compat.lastContributor=compatLast;}
     int present=0;for(const auto& [_,player]:game.players)if(player.alive)present++;if(game.phase==Phase::Compatibility&&present!=2)throw RuleError("OTMAP compatibility phase requires exactly two living players.");if(compatStep&&game.phase!=Phase::Compatibility)throw RuleError("OTMAP compat progress requires phase compatibility.");if(actionActor&&!game.p(*actionActor).alive)throw RuleError("OTMAP action-right holder must be alive.");
     if(game.dogWindow.active){const auto& dog=game.dogWindow;if(dog.owner!=dog.house||dog.owner==dog.intruder||!game.p(dog.owner).alive||!game.p(dog.intruder).alive||game.p(dog.owner).team==game.p(dog.intruder).team||game.p(dog.owner).location!=Game::inside(dog.house)||game.p(dog.intruder).location!=Game::outside(dog.house)||game.doors.at(dog.house)!=DoorState::Open)throw RuleError("OTMAP dog-window must describe a living owner inside their own house, a living enemy outside, and an open door.");game.dogWindow.openedAfterTurn=game.turn;}
+    if(game.flyWindow.active){const auto& fly=game.flyWindow;if(!game.p(fly.owner).alive)throw RuleError("OTMAP fly-window owner must be alive.");}
     return {std::move(game),std::move(actionActor)};
 }
 
@@ -132,7 +138,7 @@ void printScenarioTemplate(){cout<<R"MAP(OTMAP/1
 # Omitted player state: team=<own name>, hp=4/4, own interior, S=0, M=3,
 # V=0, defaults=on, cultivation=0, status=alive, no inventory, no Aim.
 # Omitted world state: turn 1, Standard, closed doors, intact windows,
-# empty ground (including no wand), no compatibility/dog window/action right.
+# empty ground (including no wand), no compatibility/dog/fly window/action right.
 # Tower aliases: t1/tower.1 mean tower.1.in; tower.1.out is a distinct node.
 player A team=red hp=3/5 loc=tower.3 s=1 m=3 v=0 defaults=on cult=2 status=alive
 player B team=blue
@@ -144,9 +150,11 @@ ground tower.3 = wand#20 bullet:normal
 aim A #10 B.in via=door
 turn 7
 phase standard
+dq-review on
 action-right A
 # Optional: compat 2 last=B
 # Optional: dog-window owner=A intruder=B house=A
+# Optional: fly-window owner=A
 )MAP";}
 
 

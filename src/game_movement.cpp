@@ -19,13 +19,19 @@ bool Game::canMove(const string& a,const string& b) const{
         if(s.kind==LocKind::TowerInside&&d.kind==LocKind::Tower&&d.towerFloor==2)return true;
         if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerInside)return true;
         if(s.kind==LocKind::Tower&&d.kind==LocKind::Tower)return abs(s.towerFloor-d.towerFloor)==1;
-        if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerOutside)return true;
-        if(s.kind==LocKind::Tower&&s.towerFloor==3&&d.kind==LocKind::HouseRoof)return true;
         if(((s.kind==LocKind::HouseInside&&d.kind==LocKind::HouseRoof)||
             (s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseInside))&&
            s.house==d.house)return true;
-        if(s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseOutside&&s.house==d.house)return true;
         return false;
+    }
+
+bool Game::canJump(const string& a,const string& b) const{
+        if(a==b)return false;
+        const auto& s=loc(a);const auto& d=loc(b);
+        if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerOutside)return true;
+        if(s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseOutside&&s.house==d.house)return true;
+        if(s.kind==LocKind::Tower&&s.towerFloor==3&&d.kind==LocKind::HouseRoof)return true;
+        return s.kind==LocKind::Tower&&s.towerFloor==3&&d.kind==LocKind::TowerInside&&d.towerFloor==1;
     }
 
 void Game::requireNearDoor(const Player& q,const string& h) const{
@@ -43,7 +49,6 @@ void Game::openDoor(const string& name,const string& h){
         // Dog trigger: owner inside own house, enemy outside, enemy opens.
         if(name!=h && players.count(h) && players[h].alive && players[h].location==inside(h) && q.location==outside(h) && players[h].team!=q.team) {
             dogWindow={true,h,name,h,turn};
-            log.push_back("Close-the-Door-and-Beat-the-Dog window armed for "+h+" against "+name+" on the immediately following ordinary contest.");
         }
         finishAction(q,"open");
     }
@@ -55,6 +60,10 @@ void Game::lockDoor(const string& name,const string& h){Player& q=beginAction(na
 void Game::moveImpl(const string& name,const string& dst,optional<Intent> violationIntent){
         Player& q=beginAction(name,"move");
         string src=q.location;
+        if(canJump(src,dst)){
+            if(src==tower(3)&&dst==tower(1))throw CommandError("tower.3 -> tower.1.in is a jump-only edge; use 'jump t1.in' (or legacy 'jump31').");
+            throw CommandError("This is a jump-only edge; use 'jump <location>', not move/mv.");
+        }
         if(violationIntent==Intent::Deliberate){
             if(src==dst)throw MarkedLegalError("A marked illegal move must change position.");
             if(canMove(src,dst))throw MarkedLegalError("Marked illegal move rejected: "+src+" -> "+dst+" is an ordinary legal move. Use -> without cheat/~~.");
@@ -99,7 +108,20 @@ void Game::ordinaryMove(const string& name,const string& dst){moveImpl(name,dst,
 
 void Game::deliberateMove(const string& name,const string& dst){moveImpl(name,dst,Intent::Deliberate);}
 
-void Game::jump31(const string& name){Player& q=beginAction(name,"jump31");if(q.location!=tower(3))throw RuleError("Direct jump31 is only available from tower.3.");q.location=tower(1);q.hp-=1;log.push_back(name+" jumps tower.3 -> tower.1.in and loses 1 HP.");finishAction(q,"jump31");}
+void Game::jump(const string& name,const string& dst){
+        Player& q=beginAction(name,"jump");string src=q.location;
+        if(canMove(src,dst))throw CommandError("This is an ordinary movement edge; use 'move <location>', not jump.");
+        if(!canJump(src,dst))throw CommandError("No defined jump edge connects "+src+" to "+dst+".");
+        q.location=dst;
+        if(src==tower(3)&&dst==tower(1)){q.hp-=1;log.push_back(name+" jumps tower.3 -> tower.1.in and loses 1 HP.");}
+        else log.push_back(name+" jumps "+src+" -> "+dst+".");
+        finishAction(q,"jump");
+    }
+
+void Game::jump31(const string& name){
+        if(p(name).location!=tower(3))throw CommandError("jump31 is only available from tower.3; use 'jump <location>' for ordinary jump edges.");
+        jump(name,tower(1));
+    }
 
 void Game::wake(const string& name){Player& q=beginAction(name,"wake",true);if(q.stun<=0)throw RuleError("No stun to wake from.");q.stun--;q.lastOwnAction="wake";log.push_back(name+" wakes once -> S="+to_string(q.stun)+", M="+to_string(q.stunCap)+".");}
 

@@ -16,9 +16,12 @@ public:
     Phase phase=Phase::Standard;
     CompatState compat;
     DogWindow dogWindow;
+    FlyWindow flyWindow;
     PendingViolation pendingViolation;
+    PendingDqReview pendingDqReview;
     ReportCase reportCase;
     optional<string> restoredActionRight;
+    bool administratorDqReviewEnabled=false;
     bool automaticThirdStrikeResolved=false;
 
     Game() = default;
@@ -73,6 +76,7 @@ public:
 
     bool groundAccessible(const Location& a,const Location& b) const;
     bool canMove(const string& a,const string& b) const;
+    bool canJump(const string& a,const string& b) const;
 
     void requireNearDoor(const Player& q,const string& h) const;
 
@@ -84,6 +88,7 @@ public:
     void move(const string& name,const string& dst);
     void ordinaryMove(const string& name,const string& dst);
     void deliberateMove(const string& name,const string& dst);
+    void jump(const string& name,const string& dst);
     void recordRevokedViolation(const string& name,Intent intent,const string& operation,const string& reason);
     void recordPositionViolation(const string& name,Intent intent,const string& operation,const string& before,const string& after,shared_ptr<WorldSnapshot> snapshot=nullptr);
     void recordProvisionalViolation(const string& name,Intent intent,const string& operation,const WorldSnapshot& before,bool selfPositionOnly,const string& reason);
@@ -125,10 +130,13 @@ public:
     void fireKnife(const string& name,int kid);
 
     void dog(const string& name);
+    void fly(const string& name,const string& destination);
 
     void rollbackPendingEffect(const PendingViolation& v);
 
     bool finalizeThirdStrikeIfNeeded();
+
+    DqReviewResult resolvePendingDqReview(DqReviewDecision decision);
 
     optional<CallbackResult> exOfficioIfNeeded();
 

@@ -29,22 +29,46 @@ vector<PlayerSeed> parseRoster(const string& spec,double defaultHp) {
     return r;
 }
 
-void collectTerms(vector<PlayerSeed>& roster) {
+void collectTerms(vector<PlayerSeed>& roster,bool administratorDqReviewEnabled) {
     cout<<"\nFinal pre-match term (required)\n"
           <<"Civilized play: I will use the declared language in good faith, keep the game civil, and accept public rule adjudication.\n";
     for(auto& seed:roster){
-        cout<<seed.name<<", type AGREE to accept; any other response means ABSENT/DQ = ";
-        string answer;if(!getline(cin,answer))throw RuleError("Input ended during the required agreement step.");
-        string a=lower(trim(answer));seed.termsAccepted=(a=="agree"||a=="yes"||a=="y");
-        if(!seed.termsAccepted)cout<<seed.name<<" is marked ABSENT/DQ before turn 1.\n";
+        while(true){
+            cout<<seed.name<<", type AGREE to accept = ";
+            string answer;if(!getline(cin,answer))throw RuleError("Input ended during the required agreement step.");
+            string a=lower(trim(answer));seed.termsAccepted=(a=="agree"||a=="yes"||a=="y");seed.termsAdminOverride=false;
+            if(seed.termsAccepted)break;
+            if(!administratorDqReviewEnabled){
+                cout<<seed.name<<" is marked ABSENT/DQ before turn 1.\n";
+                break;
+            }
+            cout<<"ADMINISTRATOR DQ REVIEW: "<<seed.name<<" did not accept the pre-match term. "
+                  <<"[confirm = ABSENT/DQ; keep = allow this response and continue; retry = discard it and ask again] = ";
+            string decision;if(!getline(cin,decision))throw RuleError("Input ended during administrator DQ review.");
+            decision=lower(trim(decision));
+            if(decision=="confirm"||decision=="dq"){
+                cout<<"Administrator confirmed pre-match ABSENT/DQ for "<<seed.name<<".\n";
+                break;
+            }
+            if(decision=="keep"||decision=="continue"){
+                seed.termsAdminOverride=true;
+                cout<<"Administrator waived pre-match DQ for "<<seed.name<<"; the non-acceptance response remains recorded.\n";
+                break;
+            }
+            if(decision=="retry"||decision=="reenter"||decision=="re-enter"){
+                cout<<"Administrator invalidated the non-acceptance response; re-enter the term response for "<<seed.name<<".\n";
+                continue;
+            }
+            cout<<"ERROR: administrator choice must be confirm, keep, or retry.\n";
+        }
     }
 }
 
 Game interactiveSetup() {
-    int n,k;double defaultHp;cout<<"Number of players N = ";cin>>n;cout<<"Number of teams K = ";cin>>k;cout<<"Default HP (used when a player's HP is blank) = ";cin>>defaultHp;string dummy;getline(cin,dummy);if(n<2||k<2||k>n||defaultHp<=0)throw RuleError("Require N>=2, 2<=K<=N, default HP>0.");vector<string> teams(k);for(int i=0;i<k;++i){cout<<"Team "<<i+1<<" name = ";getline(cin,teams[i]);if(trim(teams[i]).empty())throw RuleError("Team name cannot be empty.");}
+    int n,k;double defaultHp;cout<<"Number of players N = ";cin>>n;cout<<"Number of teams K = ";cin>>k;cout<<"Default HP (used when a player's HP is blank) = ";cin>>defaultHp;string dummy;getline(cin,dummy);if(n<2||k<2||k>n||defaultHp<=0)throw RuleError("Require N>=2, 2<=K<=N, default HP>0.");cout<<"Enable administrator DQ review (on/off) = ";string reviewText;getline(cin,reviewText);bool administratorDqReviewEnabled=parseOnOff(reviewText,"Administrator DQ review");vector<string> teams(k);for(int i=0;i<k;++i){cout<<"Team "<<i+1<<" name = ";getline(cin,teams[i]);if(trim(teams[i]).empty())throw RuleError("Team name cannot be empty.");}
     vector<PlayerSeed> r;set<string> used;for(int i=0;i<n;++i){string name,team,hpText,defaultsText;cout<<"Player "<<i+1<<" name = ";getline(cin,name);if(name.empty()||used.count(lower(name)))throw RuleError("Player name must be unique and non-empty.");used.insert(lower(name));cout<<"Team for "<<name<<" (name or 1.."<<k<<") = ";getline(cin,team);if(!team.empty()&&all_of(team.begin(),team.end(),::isdigit)){int x=stoi(team);if(x<1||x>k)throw RuleError("Bad team index.");team=teams[x-1];}else if(find(teams.begin(),teams.end(),team)==teams.end())throw RuleError("Unknown team.");cout<<"Initial HP for "<<name<<" ["<<defaultHp<<"] = ";getline(cin,hpText);double hp=trim(hpText).empty()?defaultHp:stod(hpText);if(hp<=0)throw RuleError("Personal HP must be positive.");cout<<"Parameter defaults for "<<name<<" (on/off) = ";getline(cin,defaultsText);bool parameterDefaults=parseOnOff(defaultsText,"Parameter defaults for "+name);r.push_back({name,team,hp,{parameterDefaults},true});}
-    collectTerms(r);
-    return Game(r);
+    collectTerms(r,administratorDqReviewEnabled);
+    Game game(r);game.administratorDqReviewEnabled=administratorDqReviewEnabled;return game;
 }
 
 

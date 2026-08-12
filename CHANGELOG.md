@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0
+
+- Added the optional administrator DQ-review policy at setup, CLI, and OTMAP level: `confirm`, `keep`, and `retry` replace automatic third-strike/term-refusal DQ only when enabled.
+- Split movement topology into ordinary `move` edges and named `jump <location>` edges; action-type mismatches are errors rather than violations.
+- Made Dog/Fly eligibility internal referee state, added explicit `query dog|fly|move|jump`, and added one-use `fly <location>` after an immediately preceding Dog action.
+- Added an opt-in experimental Linux/X11 command-window frontend (`--gui on|off`) that delegates all rules to the same authoritative terminal engine.
+- Removed Dog/Fly eligibility arming and expiry from all event-log text; availability is returned only by an explicit query.
+
 ## 2.3.0
 
 - Split tower floor 1 into distinct inside/outside nodes; `t1` remains the inside default.

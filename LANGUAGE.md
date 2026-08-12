@@ -1,9 +1,9 @@
-# Our Town Language — OTL 1.3
+# Our Town Language — OTL 1.5
 
 OTL is the executable command language of the C++ Core profile. Many surface forms normalize to one small canonical language. Normalization never bypasses rule validation.
 
 ```text
-language OTL version 1.3;
+language OTL version 1.5;
 profile core;
 report point;
 victory team-elimination;
@@ -130,7 +130,7 @@ Civilized play: I will use the declared language in good faith,
 keep the game civil, and accept public rule adjudication.
 ```
 
-A player who does not enter `AGREE`/`yes` is created as `ABSENT/DQ` before turn 1.
+At the beginning of interactive setup, the administrator selects `dq-review on|off`. A player who does not enter `AGREE`/`yes` is created as `ABSENT/DQ` before turn 1 when review is off. When it is on, the administrator chooses `confirm` (DQ), `keep` (record and allow the non-acceptance), or `retry` (discard the response and ask again).
 
 Quick roster syntax:
 
@@ -168,16 +168,17 @@ Report is global and consumes no ordinary action right. `report ... accidental`,
 ## 7. Canonical actions
 
 ```ebnf
-action ::= move | marked_move | jump | door_action | dog | wake
+action ::= move | marked_move | jump | door_action | dog | fly | wake
          | get | convert | combine | load | drop | pickup | steal
          | cultivate | knife | self | suplex | pull
          | aim | fire | throw_knife | compat | refuse ;
 
 move          ::= "move" MovementTarget ;
 marked_move   ::= "marked-move" MovementTarget ;
-jump          ::= "jump31" ;
+jump          ::= "jump" Location | "jump31" ;
 door_action   ::= ("open" | "close" | "lock") PLAYER ;
 dog           ::= "dog" ;
+fly           ::= "fly" Location ;
 wake          ::= "wake" ;
 get           ::= "get" ("knife" | "gun" | "bullet") ;
 convert       ::= "convert" ItemSelector ;
@@ -202,7 +203,7 @@ Direct `aimdoor`/`aimwindow` is not a canonical action. A door or window may onl
 
 ## 8. Violation-tolerant actions and intent derivation
 
-The violation-tolerant set consists of state-changing actor actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire. Winner submission, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are excluded.
+The violation-tolerant set consists of general state-changing actor actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire. `jump`, `jump31`, `dog`, and `fly` are deliberately excluded bounded abilities: a wrong source/edge/window/target is an error, never a violation. Winner submission, Report, Point/RPS, shell/meta commands, Compatibility proposal/refusal, and inactive-profile commands are also excluded.
 
 For every included action, ordinary syntax derives `accidental` only when the well-formed action violates an active rule. Prefixing the same action with `cheat` does not itself establish illegality: the engine evaluates the identical unmarked base action. Only a base action that is currently illegal may become `deliberate`. If the base action is legal, the marked transaction is rejected atomically and retains the action right.
 
@@ -261,7 +262,7 @@ Relative words are resolved after the actor is known:
 | `t2` | — | — | `t3` | `t1.in` |
 | `t3` | — | — | — | `t2` |
 
-`t2 -> t1.out` is selected explicitly with `t1.out`; `down` means the ordinary one-floor descent to `t1.in`. A relative word whose table cell is `—` remains syntactically valid but violates the positional rule, so it enters the ordinary accidental/deliberate violation transaction rather than becoming an unknown command.
+`t2 -> t1.out` is selected explicitly with `jump t1.out`; `down` means the ordinary one-floor descent to `t1.in`. All directed jump edges require `jump <location>` (`jump31`/`j31` remains the `t3 -> t1.in` shorthand). A `move` spelling for a jump edge, and a `jump` spelling for an ordinary/no edge, are action-type errors, not violations. A relative word whose table cell is `—` remains syntactically valid but violates the positional rule, so it enters the ordinary accidental/deliberate violation transaction rather than becoming an unknown command.
 
 For non-movement actions, use `cheat <action>`, for example `cheat open B`, `cheat steal B #12`, or `cheat fire gun ap`. The command must still be syntactically complete and its identifiers/selectors must resolve. A malformed command is `ERROR`, not a violation.
 
@@ -368,7 +369,7 @@ If a factual Report succeeds:
 
 Rollback restores the complete pre-action world: players, positions, HP, stun, inventories, Aim, structures, ground items, cultivation/compatibility progress, and other game state. On an accused-wins C-class result, the same full rollback occurs first; only the accused's own resulting position may then be reapplied. No other illegal effect may survive.
 
-If the accused already has `V=2`, the violation is resolved at the violating instant: restore the complete snapshot, set `V=3`, disqualify immediately, consume the action, and bypass Report and Point/RPS.
+If the accused already has `V=2`, the violating instant bypasses Report and Point/RPS. With `dq-review off`, restore the complete snapshot, set `V=3`, disqualify immediately, and consume the action. With `dq-review on`, suspend at `town/admin/dq>`: `confirm` performs that DQ; `keep` accepts the triggering operation as valid with V still 2; `retry` rolls it back and restores the accused's action right for a new input.
 
 If the next contest winner is entered without Report, the terminal emits `CALLBACK`:
 
@@ -391,16 +392,17 @@ Either player may contribute the next expected step after winning. `~`/`refuse` 
 Every action and rejected marked operation is atomic. Free shell statements are:
 
 ```text
-check(...) | state | me | map | log [N] | undo | language | symbols | defaults | help | quit
+check(...) | query dog|fly | query move <Location> | query jump <Location>
+query me|state|map|log [N] | state | me | map | log [N] | undo | language | symbols | defaults | help | quit
 ```
 
 `defaults` shows every player's immutable pre-match setting.
 
-`check(action)` simulates against the current action-right holder. `check(A -> action)` supplies a player explicitly and is therefore valid while waiting for a winner. It returns `LEGAL`, `INVALID`, or `VIOLATION`, derived intent, severity, and rollback/preservation consequences. Severity 0 is legal/rejected-marker, 1 is no-effect or self-position-only, 2 is a general provisional world effect, and 3 is the `V=2` immediate-DQ case. Check never changes state, V, turn, or action right and never counts as an action; the input itself remains audit-recorded.
+`check(action)` simulates against the current action-right holder. `check(A -> action)` supplies a player explicitly and is therefore valid while waiting for a winner. It returns `LEGAL`, `INVALID`, or `VIOLATION`, derived intent, severity, and rollback/preservation consequences. Severity 0 is legal/rejected-marker, 1 is no-effect or self-position-only, 2 is a general provisional world effect, and 3 is the `V=2` third-strike case (immediate DQ when review is off, administrator review when it is on). Check never changes state, V, turn, or action right and never counts as an action; the input itself remains audit-recorded.
 
 ## 14. Complete audit log
 
-Every non-EOF input line is append-only audit data, including blank input, winner submissions, actor actions, `check`, help/meta commands, errors, Report/RPS, CALLBACK-related winner input, and the end-log choice/path. Each operation preserves exact raw and normalized text, prompt/actor context, outcome, action-right consumption, before/after state fingerprints, and related committed event IDs.
+Every non-EOF input line is append-only audit data, including blank input, winner submissions, actor actions, `check`, help/meta commands, errors, Report/RPS, CALLBACK-related winner input, and the end-log choice/path. Each operation preserves exact raw and normalized text, prompt/actor context, outcome, action-right consumption, before/after state fingerprints, and related committed event IDs. Dog/Fly eligibility arming and expiry never appear as event text; only an explicit `query dog` or `query fly` reports availability.
 
 At natural match conclusion the terminal asks to show, save, show-and-save, or decline the complete audit. Saved JSONL uses schema `our-town-audit/2.0`, RFC3339 UTC timestamps with exactly six fractional digits, strictly increasing issuance, and match-scoped fixed-width IDs for operations, events, turns, players, and teams. The default filename is `our_town_<match_id>.jsonl`; a supplied destination may be a file or directory.
 
@@ -411,7 +413,7 @@ At natural match conclusion the terminal asks to show, save, show-and-save, or d
 ```ebnf
 scenario       ::= "OTMAP/1" directive* ;
 directive      ::= player | door | window | inventory | ground | aim
-                 | turn | phase | action_right | compat | dog_window ;
+                 | turn | phase | dq_review | action_right | compat | dog_window | fly_window ;
 player         ::= "player" NAME (key "=" value)* ;
 inventory      ::= "inventory" PLAYER ["="] item* ;
 ground         ::= "ground" Location ["="] item* ;
@@ -422,7 +424,7 @@ item           ::= "knife" ["#" ItemId] [":" KnifeMode]
                  | "wand" ["#" ItemId] ;
 ```
 
-Supported player keys are `team`, `hp=CURRENT[/INITIAL]`, `loc`, `s`, `m`, `v`, `defaults`, `cult`, `status`, and `last`. Status is `alive`, `dead`, `dq`, or `absent`. World directives accept all public door/window states, turn/phase, exact current action right, compatibility step/last contributor, and a live dog reaction window.
+Supported player keys are `team`, `hp=CURRENT[/INITIAL]`, `loc`, `s`, `m`, `v`, `defaults`, `cult`, `status`, and `last`. Status is `alive`, `dead`, `dq`, or `absent`. World directives accept all public door/window states, turn/phase, `dq-review on|off`, exact current action right, compatibility step/last contributor, and live dog/fly windows.
 
 Scenario locations use absolute coordinates. `t1`/`tower.1` load `tower.1.inside`; use `t1.out`/`tower.1.out` for the distinct exterior node. Relative movement words are live actions and are not valid saved coordinates.
 
@@ -440,4 +442,4 @@ The v1 interface is a statically registered C++ API. Content definitions, scenar
 
 ## 17. Profile boundary
 
-OTL/Core 1.3 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.
+OTL/Core 1.5 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.

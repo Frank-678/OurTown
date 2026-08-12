@@ -88,7 +88,7 @@ ActionCommand Terminal::normalizeAction(string line) const{
         }
 
         static const map<string,string> aliases={
-            {"mv","move"},{"go","move"},{"walk","move"},{"run","move"},{"j31","jump31"},{"jump","jump31"},
+            {"mv","move"},{"go","move"},{"walk","move"},{"run","move"},{"j31","jump31"},
             {"o","open"},{"c","close"},{"l","lock"},{"ctdbd","dog"},{"w","wake"},{"take-new","get"},
             {"toggle","convert"},{"switch","convert"},{"ap","combine"},{"ld","load"},{"pick","pickup"},{"collect","pickup"},
             {"take","steal"},{"cult","cultivate"},{"wand","cultivate"},{"stab","knife"},{"slash","knife"},{"selfhit","self"},
