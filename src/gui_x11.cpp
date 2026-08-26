@@ -66,7 +66,7 @@ void render(Display* display,Window window,GC gc,XFontStruct* font,const deque<s
 
 int runX11TerminalGui(const string& enginePath,const vector<string>& engineArguments){
     Display* display=XOpenDisplay(nullptr);
-    if(!display){cerr<<"GUI unavailable: no X11 display. Re-run with --gui off.\n";return 2;}
+    if(!display){cerr<<"GUI unavailable: no X11 display.\n";return 2;}
     int inputPipe[2],outputPipe[2];
     if(pipe(inputPipe)!=0||pipe(outputPipe)!=0){cerr<<"GUI unavailable: pipe creation failed.\n";XCloseDisplay(display);return 2;}
     pid_t child=fork();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.0
+
+- Fixed `--gui on` so an unavailable X11 frontend falls back to the terminal game instead of aborting.
+- Made `--self-test` independent of the graphical frontend choice.
+- Changed the Make fallback to incremental object/dependency builds, giving visible per-file progress and fast rebuilds.
+- Added an explicit Windows terminal-build path and prerequisite guidance.
+
 ## 2.6.0
 
 - Added environment-backed administrator authentication, interruptible read-only administrator review, password-gated DQ/term decisions, and optional user-authenticated local history archives.
