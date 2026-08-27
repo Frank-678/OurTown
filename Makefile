@@ -1,6 +1,8 @@
 CXX ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wpedantic
 INCLUDES := -Iinclude
+DEPFLAGS := -MMD -MP
+BUILD_DIR := build/make
 
 CORE_SOURCES := src/auth.cpp src/util.cpp src/audit.cpp src/extension.cpp src/resolver.cpp \
   src/game_combat.cpp src/game_compatibility.cpp src/game_core.cpp src/game_fire.cpp \
@@ -20,22 +22,39 @@ GUI_DEFINES :=
 GUI_LINK :=
 endif
 
+CORE_OBJECTS := $(CORE_SOURCES:%.cpp=$(BUILD_DIR)/%.o)
+CLI_OBJECTS := $(CLI_SOURCES:%.cpp=$(BUILD_DIR)/%.o)
+GUI_OBJECTS := $(GUI_SOURCES:%.cpp=$(BUILD_DIR)/%.o)
+SELF_TEST_OBJECT := $(BUILD_DIR)/tests/self_test.o
+TEST_MAIN_OBJECT := $(BUILD_DIR)/tests/test_main.o
+MAIN_OBJECT := $(BUILD_DIR)/src/main.o
+BLESS_EXAMPLE_OBJECT := $(BUILD_DIR)/examples/bless_extension.o
+OBJECTS := $(CORE_OBJECTS) $(CLI_OBJECTS) $(GUI_OBJECTS) $(SELF_TEST_OBJECT) $(TEST_MAIN_OBJECT) $(MAIN_OBJECT) $(BLESS_EXAMPLE_OBJECT)
+DEPS := $(OBJECTS:.o=.d)
+
 .PHONY: all test examples clean
 all: our_town
 
-our_town: $(CORE_SOURCES) $(CLI_SOURCES) $(GUI_SOURCES) tests/self_test.cpp src/main.cpp
-	$(CXX) $(CXXFLAGS) $(GUI_DEFINES) $(INCLUDES) $^ $(GUI_LINK) -o $@
+our_town: $(CORE_OBJECTS) $(CLI_OBJECTS) $(GUI_OBJECTS) $(SELF_TEST_OBJECT) $(MAIN_OBJECT)
+	$(CXX) $(CXXFLAGS) $^ $(GUI_LINK) -o $@
 
-our_town_tests: $(CORE_SOURCES) $(CLI_SOURCES) tests/self_test.cpp tests/test_main.cpp
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
+our_town_tests: $(CORE_OBJECTS) $(CLI_OBJECTS) $(SELF_TEST_OBJECT) $(TEST_MAIN_OBJECT)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD_DIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(GUI_DEFINES) $(INCLUDES) -c $< -o $@
 
 test: our_town_tests
 	./our_town_tests
 
 examples: our_town_bless_example
 
-our_town_bless_example: $(CORE_SOURCES) $(CLI_SOURCES) examples/bless_extension.cpp
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $^ -o $@
+our_town_bless_example: $(CORE_OBJECTS) $(CLI_OBJECTS) $(BLESS_EXAMPLE_OBJECT)
+	$(CXX) $(CXXFLAGS) $^ -o $@
 
 clean:
+	rm -rf $(BUILD_DIR)
 	rm -f our_town our_town_tests our_town_bless_example
+
+-include $(DEPS)

@@ -1,8 +1,10 @@
-# Our Town C++ Terminal v2.6
+# Our Town C++ Terminal v2.7
 
 C++17 rules engine and interpreter for **Our Town Language (OTL) 1.6**. The rules engine and terminal build without third-party libraries; the optional experimental Linux/X11 graphical frontend uses the system X11 development package.
 
 ## Build and verify
+
+Prerequisites: a C++17 compiler. CMake 3.16+ is the portable build path; GNU Make is a POSIX fallback. The optional GUI is Linux/X11 only. Every platform can run the terminal game.
 
 ```bash
 cmake -S . -B build -DOT_BUILD_TESTS=ON
@@ -17,6 +19,21 @@ make test
 make our_town
 ```
 
+The Make build now compiles individual files under `build/make/`; a second build only recompiles files whose source or headers changed.
+
+### Windows (terminal game)
+
+Install **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload and CMake, then run from a Developer PowerShell:
+
+```powershell
+cmake -S . -B build -A x64 -DOT_BUILD_TESTS=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+.\build\Release\our_town.exe --gui off
+```
+
+If `cmake` is not recognized, install CMake first (for example, `winget install Kitware.CMake`) and open a new terminal.
+
 ## Optional graphical interface
 
 The graphical frontend is deliberately only a command-window UI: it draws the authoritative engine's output in a window and accepts the same OTL commands. It does not duplicate rules or infer capability status.
@@ -27,7 +44,7 @@ The graphical frontend is deliberately only a command-window UI: it draws the au
 ./our_town --gui off       # force terminal mode
 ```
 
-On Arch Linux, install `libx11` before compiling to include it. When X11 headers are unavailable, `make` and CMake keep building the terminal executable and `--gui on` reports that this frontend is unavailable.
+On Arch Linux, install `libx11` before compiling to include it. When X11 headers or a usable display are unavailable, `--gui on` now prints a warning and automatically continues in terminal mode; it no longer exits the game.
 
 ## Administrator review and user history
 

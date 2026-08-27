@@ -12,4 +12,6 @@
 *.dll
 *.exe
 our_town_MATCH-*.jsonl
+/our_town_cpp_v*.zip
+/.our_town_cpp_v*.zip.*
 .DS_Store

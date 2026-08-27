@@ -28,14 +28,18 @@ int main(int argc,char** argv){
         }
         bool interactiveLaunch=playersSpec.empty()&&scenarioPath.empty()&&scenarioCode.empty()&&validateScenarioPath.empty()&&!scenarioTemplate&&!test;
         if(!guiEnabled&&interactiveLaunch){cout<<"Enable experimental graphical interface (on/off) [off] = ";string answer;if(getline(cin,answer)&&!trim(answer).empty())guiEnabled=parseOnOff(answer,"Graphical interface");else guiEnabled=false;}
+        // Non-interactive tools must not require a graphical session.  This also
+        // lets CI and support diagnostics work when a caller leaves --gui on.
+        if(test){selfTest();return 0;}
         if(guiEnabled&&*guiEnabled){
 #ifdef OT_HAS_X11_GUI
-            return runX11TerminalGui(argv[0],engineArguments);
+            const int guiResult=runX11TerminalGui(argv[0],engineArguments);
+            if(guiResult!=2)return guiResult;
+            cerr<<"GUI frontend is unavailable; continuing in terminal mode.\n";
 #else
-            throw RuleError("This build has no X11 GUI frontend. Rebuild with OT_BUILD_X11_GUI=ON on Linux/X11, or use --gui off.");
+            cerr<<"GUI frontend is unavailable in this build; continuing in terminal mode.\n";
 #endif
         }
-        if(test){selfTest();return 0;}
         if(scenarioTemplate){printScenarioTemplate();return 0;}
         if(!validateScenarioPath.empty()){auto scenario=loadScenarioFile(validateScenarioPath);cout<<"OTMAP VALID: players="<<scenario.game.players.size()<<", turn="<<scenario.game.turn<<", phase="<<(scenario.game.phase==Phase::Standard?"standard":"compatibility")<<", action-right="<<(scenario.actionActor?*scenario.actionActor:"none")<<"\n"<<scenario.game.publicState();return 0;}
         int setupModes=!playersSpec.empty()+!scenarioPath.empty()+!scenarioCode.empty();if(setupModes>1)throw RuleError("Use only one of --players, --scenario, or --scenario-code.");

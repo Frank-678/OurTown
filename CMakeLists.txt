@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(our_town VERSION 2.6.0 LANGUAGES CXX)
+project(our_town VERSION 2.7.0 LANGUAGES CXX)
 
 option(OT_BUILD_CLI "Build the terminal frontend" ON)
 option(OT_BUILD_TESTS "Build automated tests" ON)
@@ -92,6 +92,12 @@ if(OT_BUILD_TESTS)
   target_link_libraries(our_town_tests PRIVATE OurTown::Cli)
   ot_target_defaults(our_town_tests)
   add_test(NAME our_town.self_test COMMAND our_town_tests)
+  if(OT_BUILD_CLI)
+    add_test(NAME our_town.gui_fallback
+      COMMAND our_town --gui on --scenario ${CMAKE_CURRENT_SOURCE_DIR}/scenario_template.otmap)
+    set_tests_properties(our_town.gui_fallback PROPERTIES
+      PASS_REGULAR_EXPRESSION "Our Town C\\+\\+ Terminal")
+  endif()
 endif()
 
 if(OT_BUILD_EXAMPLES)
