@@ -1,0 +1,30 @@
+OTMAP/1
+# Omitted player state: team=<own name>, hp=4/4, own interior, S=0, M=3,
+# V=0, defaults=on, cultivation=0, status=alive, no inventory, no Aim.
+# Omitted world state: turn 1, Standard, closed doors, intact windows,
+# empty ground (including no wand), no compatibility/dog/fly window/action right.
+# Tower aliases: t1/tower.1 mean tower.1.in; tower.1.out is a distinct node.
+
+player A team=red hp=3/5 loc=tower.3 s=1 m=3 v=0 defaults=on cult=2 status=alive
+player B team=blue
+player C team=blue hp=6 defaults=off
+
+door A locked
+window B destroyed
+
+inventory A = gun#10[normal,ap] knife#11:flying bullet#12:ap
+ground tower.3 = wand#20 bullet:normal
+aim A #10 B.in via=door
+
+turn 7
+phase standard
+action-right A
+
+# Optional compatibility progress (use only with phase compatibility):
+# compat 2 last=B
+
+# Optional live Close-the-Door-and-Beat-the-Dog reaction window:
+# dog-window owner=A intruder=B house=A
+
+# Optional active Fly entitlement from the immediately preceding Dog action:
+# fly-window owner=A

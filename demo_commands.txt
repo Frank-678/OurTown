@@ -1,0 +1,85 @@
+# OTL/1.6 compact live-session examples.
+# Lines beginning with # are documentation; paste only the other lines.
+
+# In a two-player match, either player may contribute compatibility steps:
+A
+knife?
+B
+rush?
+A
+pants?
+B
+finish?
+
+# In a 3+ player Standard match:
+A
+open
+B
+door B open
+A
+B.in
+A
+>B.roof
+A
+＋knife
+A
+knife！
+
+# Default-heavy gun chain (actor A must have parameter defaults on):
+A
++gun
+A
++bullet
+A
++bullet
+A
+combine
+A
+load
+A
+aim|gun|C.in
+A
+shoot via door
+
+# Intent is derived from movement syntax; never type a/d:
+A
+->C.roof
+rep B A
+(r|s)
+
+# A marked move is deliberate and is rejected if the same transition is legal:
+A
+~~>C.roof
+
+# Tower floor 1 is split; t1 means t1.in. Relative words use the actor's position:
+A
+t1.out
+A
+in
+A
+up
+A
+down
+A
+out
+
+# Directed jump edges require jump, not move/mv. From t2, the valid form is
+# `jump t1.out`; `query jump t1.out` can be used while that player holds a right.
+
+# Dog/Fly capability is never announced. Only after a legal Dog, followed by
+# that same player's next-contest win, may their next action be `fly church`.
+
+# Any included well-formed illegal actor action is accidental; cheat marks deliberate:
+A
+open C
+A
+cheat open C
+
+# Read-only preflight never consumes the action right:
+check(A -> open C)
+check(A -> cheat open C)
+
+# Scenario/endgame files use OTMAP/1. Generate and validate a template with:
+# ./our_town --print-scenario-template > my_endgame.otmap
+# ./our_town --validate-scenario my_endgame.otmap
+# ./our_town --scenario my_endgame.otmap
