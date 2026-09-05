@@ -1,5 +1,14 @@
 # Public release checklist
 
+## Required for every tagged release
+
+- Work from a clean, reviewed branch; inspect both `git diff` and `git diff --cached`.
+- Update the C++ header version, CMake version, README, and `CHANGELOG.md` in the same commit.
+- Run `bash tests/test_release_metadata.sh`, the modular test build, and the supported platform checks.
+- Create one immutable annotated tag: `vMAJOR.MINOR` for `.0` releases, otherwise `vMAJOR.MINOR.PATCH`.
+- Generate the source archive from that tag, calculate its SHA-256, and register it in `docs/RELEASE_ARCHIVE_MANIFEST.md`.
+- Keep release archives and generated binaries out of Git; Git tracks source, tags, documentation, and checksums.
+
 ## Required before the first public GitHub release
 
 - Choose and add an explicit open-source license; no license has been selected on the author's behalf.

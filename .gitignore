@@ -14,4 +14,5 @@
 our_town_MATCH-*.jsonl
 /our_town_cpp_v*.zip
 /.our_town_cpp_v*.zip.*
+/.worktrees/
 .DS_Store

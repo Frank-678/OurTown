@@ -1,5 +1,14 @@
 # Changelog
 
+All notable changes to this project are documented in this file. Release tags use the `vMAJOR.MINOR` form for `.0` releases and `vMAJOR.MINOR.PATCH` otherwise.
+
+## [Unreleased]
+
+### Changed
+
+- Reconstructed the archived release history as annotated Git tags from v1.0 through v2.7. `docs/RELEASE_ARCHIVE_MANIFEST.md` records the evidence and explicitly identifies releases for which no source archive is available.
+- Added a release-metadata check so the C++ version header, CMake project version, README, changelog heading, and pushed release tag cannot silently disagree.
+
 ## 2.7.0
 
 - Fixed `--gui on` so an unavailable X11 frontend falls back to the terminal game instead of aborting.
