@@ -120,10 +120,13 @@ bool Terminal::executeAction(const string& actor,string line){
             if(phaseViolation&&!isViolationTolerantVerb(c))
                 throw RuleError("This command is unavailable in the active phase and is outside the violation-tolerant instruction set.");
 
+            if((c=="dog"||c=="wake"||c=="suplex"||c=="pickup"||c=="refuse")&&parts.size()!=1)
+                throw CommandError(c+" takes no arguments.");
             if(c=="move"){
                 if(parts.size()!=2)throw CommandError("Usage: move <location>");
                 movementTarget=resolveMovementTarget(actor,parts[1]);
                 if(phaseViolation){
+                    if(game.canJump(game.p(actor).location,*movementTarget))throw CommandError("This is a jump-only edge; use jump.");
                     string src=game.p(actor).location;game=before;
                     if(src!=*movementTarget)game.recordPositionViolation(actor,command.deliberate?Intent::Deliberate:Intent::Accidental,command.canonical(),src,*movementTarget);
                     else game.recordRevokedViolation(actor,command.deliberate?Intent::Deliberate:Intent::Accidental,command.canonical(),"the violating command produced no self-position change");
@@ -165,6 +168,7 @@ bool Terminal::executeAction(const string& actor,string line){
             else if(c=="drop"||c=="symbolic-drop"){
                 if(parts.size()==1)requireParameterDefaults(actor,"all or explicit item selectors");
                 vector<int> ids;bool all=parts.size()==1||(parts.size()>1&&(lower(parts[1])=="all"||parts[1]=="*"));
+                if(all&&parts.size()>2)throw CommandError("drop all takes no further selectors.");
                 if(all){for(const auto& x:game.p(actor).inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string t=parts[i];if(!t.empty()&&t[0]=='-')t=t.substr(1);ids.push_back(resolveItem(actor,t));}game.dropItems(actor,ids);
             }
             else if(c=="pickup")game.pickupAll(actor);
@@ -192,7 +196,12 @@ bool Terminal::executeAction(const string& actor,string line){
                 int id;string targetToken;size_t extra;bool firstIsLocation=true;try{resolveLocation(parts[1]);}catch(const CommandError&){firstIsLocation=false;}
                 if(firstIsLocation){requireParameterDefaults(actor,"the weapon selector");targetToken=parts[1];extra=2;try{id=resolveItem(actor,"gun",ItemKind::Gun);}catch(const RuleError&){id=resolveItem(actor,"knife/f",ItemKind::Knife,KnifeMode::Flying);}}
                 else{if(parts.size()<3)throw CommandError("Explicit weapon requires a target location.");id=resolveItem(actor,parts[1]);targetToken=parts[2];extra=3;}
-                string pen;if(parts.size()>extra){if(lower(parts[extra])=="via"&&parts.size()>extra+1)pen=lower(parts[extra+1]);else pen=lower(parts[extra]);}
+                string pen;
+                if(parts.size()>extra){
+                    if(lower(parts[extra])=="via")++extra;
+                    if(parts.size()!=extra+1)throw CommandError("Use exactly one trajectory: via door or via window.");
+                    pen=lower(parts[extra]);
+                }
                 if(!pen.empty()&&pen!="door"&&pen!="window")throw CommandError("Penetration path must be door or window.");
                 game.aim(actor,id,resolveLocation(targetToken),pen);
             }

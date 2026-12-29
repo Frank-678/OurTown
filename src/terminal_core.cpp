@@ -67,7 +67,10 @@ filesystem::path Terminal::saveUserHistory() const{
 
 bool Terminal::grant(const string& actor){
         game.log.setTurn(game.turn);
-        string a=resolvePlayer(actor);if(!game.p(a).alive)throw RuleError(a+" cannot receive an action right because they are not alive.");
+        string a=resolvePlayer(actor);
+        // A provisional hit can make the next winner appear dead. Check the
+        // corrected world before consuming the pending case.
+        if(!game.eligibleBeforeCorrection(a))throw RuleError(a+" cannot receive an action right because they are not alive.");
         size_t callbackLog=game.log.size();
         auto callback=game.exOfficioIfNeeded();
         if(callback){

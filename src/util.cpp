@@ -61,7 +61,7 @@ string join(const vector<string>& v, const string& sep) {
 
 string utcTimestampNow(){
     using namespace chrono;
-    atomic<long long> lastIssuedMicros{0};
+    static atomic<long long> lastIssuedMicros{0};
     long long candidate=duration_cast<microseconds>(system_clock::now().time_since_epoch()).count();
     long long observed=lastIssuedMicros.load(memory_order_relaxed);
     while(true){
@@ -73,14 +73,18 @@ string utcTimestampNow(){
     }
     time_t sec=(time_t)(candidate/1000000);
     tm utc{};
+#ifdef _WIN32
+    gmtime_s(&utc,&sec);
+#else
     gmtime_r(&sec,&utc);
+#endif
     ostringstream o;
     o<<put_time(&utc,"%Y-%m-%dT%H:%M:%S")<<'.'<<setw(6)<<setfill('0')<<(candidate%1000000)<<'Z';
     return o.str();
 }
 
 string newMatchId(){
-    atomic<unsigned long long> serial{0};random_device rd;mt19937_64 gen(rd());
+    static atomic<unsigned long long> serial{0};random_device rd;mt19937_64 gen(rd());
     auto us=chrono::duration_cast<chrono::microseconds>(chrono::system_clock::now().time_since_epoch()).count();
     ostringstream o;o<<"MATCH-"<<us<<'-'<<hex<<setw(16)<<setfill('0')<<(gen()^++serial);return o.str();
 }

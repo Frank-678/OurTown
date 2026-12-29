@@ -19,6 +19,7 @@ class Terminal {
     struct ActiveInputAudit {size_t index=0;size_t eventStart=0;};
     struct CheckResult {string outcome;string detail;};
 
+    void spendRight(const Game& beforeAction,const Game& undoState,const string& actor);
     string auditStateFingerprint() const;
 
     ActiveInputAudit beginAuditedInput(const string& prompt,const string& actor,const string& raw);

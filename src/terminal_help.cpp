@@ -179,7 +179,7 @@ void Terminal::printQuery(const vector<string>& parts) const{
             if(parts.size()!=3)throw CommandError("Usage: query "+subject+" <location>.");
             string dst=resolveMovementTarget(actor,parts[2]);const string& src=game.p(actor).location;
             if(subject=="move"){
-                if(game.canMove(src,dst))cout<<"QUERY move: legal.\n";
+                if(auto landing=game.walkDestination(src,dst))cout<<"QUERY move: legal."<<(*landing==dst?"":" Stops at "+*landing+".")<<"\n";
                 else if(game.canJump(src,dst))cout<<"QUERY move: unavailable; this edge requires jump.\n";
                 else cout<<"QUERY move: unavailable.\n";
             }else{

@@ -76,6 +76,8 @@ public:
 
     bool groundAccessible(const Location& a,const Location& b) const;
     bool canMove(const string& a,const string& b) const;
+    optional<string> walkDestination(const string& from,const string& requested) const;
+    void expireReactions(const string& actor);
     bool canJump(const string& a,const string& b) const;
 
     void requireNearDoor(const Player& q,const string& h) const;
@@ -140,6 +142,7 @@ public:
 
     optional<CallbackResult> exOfficioIfNeeded();
 
+    bool eligibleBeforeCorrection(const string& player) const;
     void falseReport(const string& reporter,const string& accused);
 
     void report(const string& reporter,const string& accused);

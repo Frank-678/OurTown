@@ -499,7 +499,97 @@ void selfTest() {
         bool saved=false;error_code ec;filesystem::path directory=root/"history-test";for(const auto& entry:filesystem::directory_iterator(directory,ec))if(entry.path().extension()==".jsonl")saved=true;
         if(ec||!saved||historyOut.str().find("User history saved:")==string::npos)throw runtime_error("authenticated user history was not saved");
     }
-    cout<<"ALL SELF-TESTS PASSED (48 rule groups)\n";
+    // A terminal transcript exercises the real two-stage and one-line inputs.
+    auto play=[](Game g,const string& script){
+        Terminal t{std::move(g)};
+        istringstream input(script);
+        ostringstream output;
+        auto* in=cin.rdbuf(input.rdbuf());
+        auto* out=cout.rdbuf(output.rdbuf());
+        try{t.run();}catch(...){cin.rdbuf(in);cout.rdbuf(out);throw;}
+        cin.rdbuf(in);cout.rdbuf(out);
+        return t;
+    };
+    auto match=[](){return Game({{"A","r"},{"B","b"},{"C","g"}},4);};
+    // 49. A closed or locked destination intercepts a legal walk. Marking it
+    // cannot turn the very same request into a teleport.
+    for(auto state:{DoorState::Closed,DoorState::Locked}){
+        auto g=match();g.openDoor("A","A");g.doors["B"]=state;
+        auto t=play(g,"A\ncheck(move B.in)\ncheat move B.in\nmove B.in\n");
+        if(t.inspectOperations().at(1).outcome!="legal"||t.inspectOperations().at(2).outcome!="rejected_marked_legal"||
+            t.inspectGame().pendingViolation.active||t.inspectGame().p("A").location!=Game::outside("B"))
+            throw runtime_error("intercepted walk / marked legality mismatch");
+    }
+    // 50. A spent reaction must not leak into a later contest, even on CALLBACK.
+    for(string act:{"A -> get knife\n","A\nget knife\n","A -> move t3\n"}){
+        auto g=match();g.p("B").location=Game::outside("A");
+        auto t=play(g,"B -> open A\n"+act+"A\ndog\n");
+        if(t.inspectGame().dogWindow.active||t.inspectGame().flyWindow.active||
+           t.currentActionActor()!=optional<string>("A"))throw runtime_error("Dog survived a spent action");
+    }
+    // 51. The accused can preserve position only, never the cancellation of Aim.
+    {
+        auto g=match();g.p("A").location="arena";
+        int gun=g.getGun("A").id;g.aim("A",gun,"church");
+        auto t=play(g,"A -> move t3\nrep B A\n(r|p)\n(r|r)\n(r|r)\n");
+        const auto& a=t.inspectGame().p("A");
+        if(!a.aim||a.aim->weaponId!=gun||a.lastOwnAction!="aim"||a.location!=Game::tower(3)||a.violations!=1)
+            throw runtime_error("C-class failed to restore non-position state");
+    }
+    auto fatal=[](){
+        Game g({{"A","r"},{"B","b"}},1);
+        g.phase=Phase::Standard;
+        g.p("B").location=g.p("A").location;
+        g.getKnife("A");g.p("A").stun=1;
+        return g;
+    };
+    // 52. Provisional death cannot silence the last opponent or decide victory.
+    {
+        auto t=play(fatal(),"A -> knife #2\nrep B A\n(r|s)\n");
+        const Game& g=t.inspectGame();
+        if(!g.p("B").alive||g.p("A").alive||g.winnerTeam()!=optional<string>("b")||g.p("A").violations!=1)
+            throw runtime_error("provisional casualty could not report");
+    }
+    // 53. The same casualty can win the following contest after correction.
+    {
+        auto t=play(fatal(),"A -> knife #2\nB\n");
+        const Game& g=t.inspectGame();
+        if(!g.p("B").alive||g.p("A").violations!=1||t.currentActionActor()!=optional<string>("B"))
+            throw runtime_error("provisional casualty could not win following contest");
+    }
+    // 54. A false report penalty against a third party survives correction.
+    {
+        auto t=play(match(),"A -> open B\nrep B C\nC\n");
+        if(t.inspectGame().p("B").hp!=3.5||t.inspectGame().doors.at("B")!=DoorState::Closed)
+            throw runtime_error("false report rolled back with independent action");
+    }
+    // 55. A second shot follows the original location, not its former occupant.
+    {
+        auto g=match();g.p("A").location="arena";g.p("B").location="church";
+        int gun=g.getGun("A").id;
+        for(int i=0;i<2;i++){int b=g.getBullet("A").id;g.loadGun("A",gun,b);}
+        g.aim("A",gun,"church");g.fireGun("A",gun,AmmoType::Normal);
+        g.move("B",Game::towerOutside());g.fireGun("A",gun,AmmoType::Normal);
+        if(g.p("B").hp!=3||!g.p("A").aim||!g.item(g.p("A"),gun).loaded.empty())
+            throw runtime_error("second shot did not keep its original location");
+    }
+    // 56. Unresolved IDs, stray arguments and separator-only input are not actions.
+    {
+        auto t=play(match(),"|\nA\n,\nknife #999\nwake extra\npickup extra\nget gun\n");
+        if(t.inspectGame().turn!=2||t.inspectGame().pendingViolation.active||t.inspectGame().p("A").inventory.size()!=1)
+            throw runtime_error("invalid token consumed the action right");
+    }
+    // 57. No stale Aim after the weapon changes owner or a knife user loads a gun.
+    {
+        auto g=match();g.p("A").location="arena";g.p("B").location="arena";
+        int gun=g.getGun("A").id,knife=g.getKnife("A").id,b=g.getBullet("A").id;
+        g.convertKnife("A",knife);g.aim("A",knife,"church");g.loadGun("A",gun,b);
+        if(g.p("A").aim)throw runtime_error("knife Aim survived loading a gun");
+        g.aim("A",gun,"church");g.steal("B","A",gun);
+        if(g.p("A").aim)throw runtime_error("Aim survived loss of weapon");
+    }
+    cout<<"ALL SELF-TESTS PASSED (57 rule groups)\n";
+
 }
 
 } // namespace ot

@@ -26,7 +26,10 @@ Throw Terminal::parseThrow(string t){t=lower(t);if(!t.empty()&&t[0]=='\'')t=t.su
 
 int Terminal::resolveItem(const string& actor,string tok,optional<ItemKind> kind,optional<KnifeMode> km,optional<AmmoType> at) const{
         const Player& p=game.p(actor);tok=lower(trim(tok));if(!tok.empty()&&tok[0]=='#')tok=tok.substr(1);
-        if(!tok.empty()&&all_of(tok.begin(),tok.end(),::isdigit)){int id=stoi(tok);const Item& x=game.item(p,id);if(kind&&x.kind!=*kind)throw RuleError("Item #"+to_string(id)+" has the wrong kind.");if(km&&(x.kind!=ItemKind::Knife||x.knifeMode!=*km))throw RuleError("Knife mode mismatch.");if(at&&(x.kind!=ItemKind::Bullet||x.ammoType!=*at))throw RuleError("Bullet type mismatch.");return id;}
+        if(!tok.empty()&&all_of(tok.begin(),tok.end(),::isdigit)){int id=stoi(tok);
+            if(none_of(p.inventory.begin(),p.inventory.end(),[&](const Item& x){return x.id==id;}))
+                throw CommandError("Unknown carried item #"+to_string(id)+" for "+actor+".");
+            const Item& x=game.item(p,id);if(kind&&x.kind!=*kind)throw RuleError("Item #"+to_string(id)+" has the wrong kind.");if(km&&(x.kind!=ItemKind::Knife||x.knifeMode!=*km))throw RuleError("Knife mode mismatch.");if(at&&(x.kind!=ItemKind::Bullet||x.ammoType!=*at))throw RuleError("Bullet type mismatch.");return id;}
         int ordinal=1;auto lb=tok.find('['),rb=tok.find(']');if(lb!=string::npos&&rb==tok.size()-1){ordinal=stoi(tok.substr(lb+1,rb-lb-1));tok=tok.substr(0,lb);}if(tok=="gun")kind=ItemKind::Gun;else if(tok=="knife"||tok=="knife/n"||tok=="nknife"||tok=="normal-knife"){kind=ItemKind::Knife;if(tok!="knife")km=KnifeMode::Normal;}else if(tok=="knife/f"||tok=="fknife"||tok=="flying-knife"){kind=ItemKind::Knife;km=KnifeMode::Flying;}else if(tok=="bullet"||tok=="ammo"){kind=ItemKind::Bullet;}else if(tok=="ap"){kind=ItemKind::Bullet;at=AmmoType::AP;}else if(tok=="wand")kind=ItemKind::Wand;else throw CommandError("Cannot resolve item selector: "+tok);
         int seen=0;for(auto& x:p.inventory){if(kind&&x.kind!=*kind)continue;if(km&&(x.kind!=ItemKind::Knife||x.knifeMode!=*km))continue;if(at&&(x.kind!=ItemKind::Bullet||x.ammoType!=*at))continue;if(++seen==ordinal)return x.id;}throw RuleError("No carried item matches selector.");
     }

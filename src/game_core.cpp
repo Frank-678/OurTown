@@ -13,7 +13,7 @@ Game::Game(const vector<PlayerSeed>& roster){
             ground[k] = {};
         }
         for (const auto& seed:roster) {
-            if(seed.hp<=0)throw RuleError("Every player's initial HP must be positive.");
+            if(!isfinite(seed.hp)||seed.hp<=0)throw RuleError("Every player's initial HP must be positive.");
             Player p; p.name=seed.name; p.team=seed.team; p.hp=seed.hp; p.initialHp=seed.hp; p.location=inside(seed.name);
             p.language=seed.language;p.termsAccepted=seed.termsAccepted;p.termsAdminOverride=seed.termsAdminOverride;
             if(!seed.termsAccepted&&!seed.termsAdminOverride){p.alive=false;p.disqualified=true;p.absent=true;}
@@ -98,7 +98,7 @@ void Game::requireAwake(Player& q){ if(q.stun>0) throw RuleError(q.name+" has S=
 
 void Game::breakAimUnlessCompatible(Player& q, const string& action){
         if (!q.aim) return;
-        if (action=="aim" || action=="load" || action=="fire") return;
+        if (action=="aim" || (action=="load" && q.aim->weaponKind==ItemKind::Gun) || action=="fire") return;
         q.aim.reset();
         log.push_back(q.name+"'s Aim was cancelled by incompatible action ["+action+"].");
     }
@@ -107,7 +107,18 @@ Player& Game::beginAction(const string& name, const string& action, bool allowSt
         Player& q=p(name); requireAlive(q); if(!allowStunned) requireAwake(q); breakAimUnlessCompatible(q,action); return q;
     }
 
-void Game::finishAction(Player& q, const string& action){ q.lastOwnAction=action; checkDeath(q); }
+void Game::expireReactions(const string& actor){
+    if(dogWindow.active&&dogWindow.owner==actor)dogWindow={};
+    if(flyWindow.active&&flyWindow.owner==actor)flyWindow={};
+}
+
+void Game::finishAction(Player& q, const string& action){
+    // Dog itself creates the next Fly opportunity. All other spent actions
+    // end the current owner's opportunity, regardless of the input syntax.
+    if(action!="dog")expireReactions(q.name);
+    q.lastOwnAction=action;
+    checkDeath(q);
+}
 
 void Game::checkDeath(Player& q){
         if(q.alive && q.hp<=0) {
