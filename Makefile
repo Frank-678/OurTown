@@ -58,3 +58,11 @@ clean:
 	rm -f our_town our_town_tests our_town_bless_example
 
 -include $(DEPS)
+
+.PHONY: board
+board: build/our_town_board
+
+build/our_town_board: $(CORE_OBJECTS) $(CLI_OBJECTS) $(BUILD_DIR)/web/board.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+-include $(BUILD_DIR)/web/board.d

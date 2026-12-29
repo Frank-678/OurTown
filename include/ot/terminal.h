@@ -86,6 +86,7 @@ public:
     bool meta(const vector<string>& parts);
 
     bool grant(const string& actor);
+    string boardInput(const string& input,bool preview);
 
     bool forceViolationEffect(const string& actor,const ActionCommand& command);
 
