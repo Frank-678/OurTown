@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'web/**'
+      - 'tests/board_test.cjs'
       - 'src/**'
       - 'include/**'
       - 'scripts/*browser*'
@@ -25,7 +26,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: OurTown
-          path: |
-            build/OurTown.html
-            build/town.js
+          path: build/OurTown.html
           if-no-files-found: error
