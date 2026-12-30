@@ -367,7 +367,7 @@ When defaults are off, omission is a command error; explicit selectors and all a
 
 A PendingViolation remains internally eligible for Report until the next contest winner is entered. No runtime reminder is emitted. Judge eligibility in the pre-action world. False reports each cost 0.5 HP independently of rollback and leave the actual case open.
 
-If a teammate files, `claim PLAYER` or `pass` must precede adjudication. An accidental case requires `admit` (rollback, 1 HP) or `contest` (irrevocable escalation) before any throws. A deliberate case accepts `point` or `forfeit`. A lost or forfeited defense revokes the action and costs 2.5 HP. An accused win costs the reporter 0.5 HP and uses the permitted-effect rule. None of these responses return the original action right.
+If a teammate files, `claim PLAYER` or `pass` must precede adjudication. False-report liability stays with the filer. An accepted claimant plays Point if the case is real. An accidental case requires `admit` (rollback, 1 HP) or `contest` (irrevocable escalation) before any throws. A deliberate case accepts `point` or `forfeit`. A lost or forfeited defense revokes the action and costs 2.5 HP. An accused win costs the reporter 0.5 HP and uses the permitted-effect rule. None of these responses return the original action right.
 
 If the accused already has `V=2`, the violating instant bypasses Report and Point/RPS. With `dq-review off`, restore the complete snapshot, set `V=3`, disqualify immediately, and consume the action. With `dq-review on`, suspend at `town/admin/dq>`: `confirm` performs that DQ; `keep` accepts the triggering operation as valid with V still 2; `retry` rolls it back and restores the accused's action right for a new input.
 

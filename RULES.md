@@ -208,7 +208,7 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 - Eligibility lasts internally until the next contest winner is submitted, but the runtime provides no reminder.
 - False Report costs the reporter `0.5 HP` and adds no violation. Reporting an innocent third party does not close the actual case. This independent penalty survives both Report and CALLBACK rollback.
 - Determine Report and next-winner eligibility from the pre-violation world, including independent penalties. A player provisionally reduced to zero HP can still report. Defer victory until adjudication or correction.
-- A teammate Report pauses for an opponent to take over via `claim PLAYER`. Use `pass` if nobody claims it. An accepted claim transfers the reporter role. No point, answer or next winner is accepted during this pause.
+- A teammate Report pauses for an opponent to take over via `claim PLAYER`. Use `pass` if nobody claims it. Validate the accusation only after the choice. A false filing costs the original filer 0.5 HP. A valid claim transfers the Point role and Point loss penalty to the claimant. No point, answer or next winner is accepted during this pause.
 - A reported accidental violator must choose `admit` or `contest`. Admission revokes the action and costs 1 HP. Contesting upgrades it to deliberate. This decision precedes any Point throw.
 - An explicitly deliberate or contested violation requires Point/RPS. The accused may `forfeit` at any time for a loss, with no downgrade. Winning any one of the first three rounds wins the case for the reporter. Three ties continue to the first decisive round. Otherwise the accused wins after three.
 - If the reporter wins, or the accused forfeits, revoke the action and charge the accused 2.5 HP. If the accused wins, charge the reporter 0.5 HP and apply the permitted-effect test below. An accused win still confirms the violation.
@@ -219,7 +219,7 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 Entering the next ordinary winner closes the previous case. Neither intent costs Report HP on CALLBACK. The submitted winner receives the next right if eligible.
 
 - An unreported accidental violation always rolls back.
-- A deliberate violation may retain its permitted effect either without a Report or by winning Point. The same effect test applies on both paths. A move may retain the actor's landing. Revoking a harmful action undoes its whole effect, including collateral damage and dropped items. Assess harm when the provisional action is applied, before unrelated Report penalties.
+- A deliberate violation may retain its permitted effect either without a Report or by winning Point. The same effect test applies on both paths. A move may retain the actor's landing. Revoking a harmful action undoes its whole effect, including collateral damage and dropped items. Assess harm when the provisional action is applied, before unrelated Report penalties. HP loss, death, disqualification, increased stun or reduced stun tolerance in any other player revoke the whole effect. Stealing a gun alone is permitted. A later attack is evaluated separately.
 - A third strike bypasses this exception. A no-effect declaration creates no new item or target.
 - The terminal uses `check` for referee inspection. Formal tabletop play exposes no preview and has no undo button.
 

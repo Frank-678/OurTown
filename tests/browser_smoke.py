@@ -37,6 +37,16 @@ def check(browser, width, height):
         click("action", action)
 
     find(".person").first.wait_for()
+    # While an offer is pending there must be no verdict or penalty.
+    click("report")
+    find("#from").select_option("B")
+    find("#to").select_option("A")
+    click("submitReport")
+    assert "谁想抢举报" in find("#panel").inner_text()
+    click("claim", "C")
+    assert "最初举报的 阿蓝 扣 0.5 血" in find("#panel").inner_text()
+    assert "1.5" in find('[data-go="winner"][data-val="B"]').inner_text()
+    assert "5" in find('[data-go="winner"][data-val="C"]').inner_text()
     fits()
     click("list")
     click("site", "tower")

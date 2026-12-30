@@ -758,7 +758,33 @@ void selfTest() {
            !end.p("B").inventory.empty()||end.ground.at(Game::tower(3)).size()!=1||
            end.p("B").violations!=1)throw runtime_error("peace pickup or destroyed door");
     }
-    cout<<"ALL SELF-TESTS PASSED (75 rule groups)\n";
+    // 76. Filing liability never transfers with the right to contest.
+    for(const string& choice:vector<string>{"claim B","pass"}){
+        auto g=match();g.p("C").team=g.p("A").team;
+        auto t=play(g,"B -> open A\nrep C A\n"+choice+"\nrep A B\nadmit\n");
+        const auto& end=t.inspectGame();
+        if(end.p("C").hp!=3.5||end.p("B").hp!=3||end.p("A").hp!=4||
+           end.p("B").violations!=1||end.doors.at("A")!=DoorState::Closed)
+            throw runtime_error("false filing penalty escaped or hit the claimant");
+    }
+    // 77. Stun is harm. The pull and the stun must roll back together.
+    for(const string& finish:vector<string>{"C\n","rep C A\npoint r p\npoint r r\npoint r r\n"}){
+        auto g=match();g.p("B").stun=3;g.p("B").stunCap=2;
+        auto t=play(g,"A -> cheat pull B\n"+finish);
+        const auto& b=t.inspectGame().p("B");
+        if(b.stun!=3||b.stunCap!=2||b.location!=Game::inside("B"))
+            throw runtime_error("indirect stun harm survived");
+    }
+    // 78. Theft alone can persist, but it cannot leave an aim on a lost weapon.
+    {
+        auto g=match();g.p("B").location="arena";
+        int gun=g.getGun("B").id;g.aim("B",gun,"church");
+        auto t=play(g,"A -> cheat steal B #2\nC\n");
+        const auto& end=t.inspectGame();
+        if(end.p("A").inventory.size()!=1||!end.p("B").inventory.empty()||end.p("B").aim)
+            throw runtime_error("non-harmful theft or aim ownership");
+    }
+    cout<<"ALL SELF-TESTS PASSED (78 rule groups)\n";
 
 }
 

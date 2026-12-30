@@ -27,7 +27,8 @@ void Game::recordProvisionalViolation(const string& name,Intent intent,const str
         for(const auto& [id,old]:before.players){
             if(id==name)continue;
             const auto& now=p(id);
-            if(now.hp<old.hp||(old.alive&&!now.alive)||(!old.disqualified&&now.disqualified)){
+            if(now.hp<old.hp||(old.alive&&!now.alive)||(!old.disqualified&&now.disqualified)||
+               now.stun>old.stun||now.stunCap<old.stunCap){
                 allowed=false;
                 break;
             }
@@ -146,7 +147,7 @@ void Game::report(const string& reporter,const string& accused){
             log.push_back(reporter+" reports teammate "+accused+". Opponents may claim.");
             return;
         }
-        judgeReport(reporter,accused);
+        judgeReport(reporter,accused,reporter);
     }
 
 void Game::claimReport(optional<string> challenger){
@@ -155,12 +156,14 @@ void Game::claimReport(optional<string> challenger){
     const string accused=reportCase.accused;
     if(challenger&&(p(reporter).team==p(accused).team||!eligibleBeforeCorrection(reporter)))
         throw CommandError("Only an eligible opponent may claim this Report.");
+    const string filer=reportCase.reporter;
     reportCase={};
-    judgeReport(reporter,accused);
+    judgeReport(filer,accused,reporter);
 }
 
-void Game::judgeReport(const string& reporter,const string& accused){
-        if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(reporter,accused);return;}
+void Game::judgeReport(const string& filer,const string& accused,const string& reporter){
+        // A claimant takes the contest, never liability for a false filing.
+        if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(filer,accused);return;}
         Intent in=pendingViolation.intent;
         reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};
         pendingViolation={};

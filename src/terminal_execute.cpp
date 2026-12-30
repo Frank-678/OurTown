@@ -50,7 +50,7 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 game.log.push_back(actor+" provisionally forces pickup-all.");finish("pickup");return true;
             }
             if(c=="steal"||c=="symbolic-steal"){
-                string target,sel;if(c=="steal"){if(parts.size()<2)return false;target=resolvePlayer(parts[1]);sel=parts.size()==3?parts[2]:"";}else{if(parts.size()!=2)return false;string z=parts[1];auto slash=z.find('/');if(slash==string::npos)return false;target=resolvePlayer(z.substr(2,slash-2));sel=z.substr(slash+1);}Player& victim=game.p(target);if(victim.inventory.empty())return false;int id=sel.empty()?victim.inventory.front().id:resolveItem(target,sel);begin("steal");Item x=game.item(victim,id);game.eraseItem(victim,id);q.inventory.push_back(x);game.log.push_back(actor+" provisionally forces steal of "+x.label()+" from "+target+".");finish("steal");return true;
+                string target,sel;if(c=="steal"){if(parts.size()<2)return false;target=resolvePlayer(parts[1]);sel=parts.size()==3?parts[2]:"";}else{if(parts.size()!=2)return false;string z=parts[1];auto slash=z.find('/');if(slash==string::npos)return false;target=resolvePlayer(z.substr(2,slash-2));sel=z.substr(slash+1);}Player& victim=game.p(target);if(victim.inventory.empty())return false;int id=sel.empty()?victim.inventory.front().id:resolveItem(target,sel);begin("steal");Item x=game.item(victim,id);if(victim.aim&&victim.aim->weaponId==id)victim.aim.reset();game.eraseItem(victim,id);q.inventory.push_back(x);game.log.push_back(actor+" provisionally forces steal of "+x.label()+" from "+target+".");finish("steal");return true;
             }
             if(c=="kneel"){
                 begin("kneel");q.prayer=1;finish("kneel");return true;
@@ -72,10 +72,6 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 finish(c);return true;
             }
             if(c=="suplex"){
-                if(none_of(game.players.begin(),game.players.end(),[&](const auto& entry){
-                    const auto& t=entry.second;
-                    return entry.first!=actor&&t.alive&&t.location==q.location;
-                }))return false;
                 begin("suplex");bool any=false;for(auto& [n,t]:game.players)if(n!=actor&&t.alive&&t.location==q.location){game.applyStun(t,2);any=true;}if(!any)return false;game.log.push_back(actor+" provisionally forces suplex.");finish("suplex");return true;
             }
             if(c=="pull"){

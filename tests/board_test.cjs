@@ -163,5 +163,17 @@ createTown().then(module => {
   play('C','cheat pray peace');
   assert.equal(send('win B','kept').peace,15);
   assert.equal(send('state','state').players[0].door,'open');
+  start();
+  const offer=send('rep B A','point');
+  assert.equal(offer.rps.offer,true);
+  assert.equal(offer.players[1].hp,2);
+  const falseClaim=send('claim C','false-report');
+  assert.equal(falseClaim.players[1].hp,1.5);
+  assert.equal(falseClaim.players[2].hp,5);
+  assert.equal(falseClaim.rps,undefined);
+  play('A','cheat pull C');
+  const noStun=send('win B','callback');
+  assert.equal(noStun.players[2].s,0);
+  assert.equal(noStun.players[2].at,'C:inside');
   console.log('Offline referee passed '+checks+' transactions.');
 }).catch(e=>{console.error(e);process.exitCode=1});

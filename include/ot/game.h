@@ -155,7 +155,7 @@ public:
     void report(const string& reporter,const string& accused);
     void claimReport(optional<string> challenger);
 private:
-    void judgeReport(const string& reporter,const string& accused);
+    void judgeReport(const string& filer,const string& accused,const string& reporter);
 public:
 
     static int rps(Throw a,Throw b);
