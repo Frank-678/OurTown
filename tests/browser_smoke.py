@@ -58,12 +58,16 @@ def check(browser, width, height):
     submit()
     page.reload()
     click("report")
-    find("#from").select_option("C")
+    find("#from").select_option("B")
     find("#to").select_option("A")
     click("submitReport")
+    assert "谁想抢举报" in find("#panel").inner_text()
+    page.reload()
+    click("claim", "C")
     assert "是否反抗" in find("#panel").inner_text()
     click("response", "admit")
-    assert "轮到你" in find("#panel").inner_text()
+    assert "谁赢了" in find("#panel").inner_text()
+    win()
     assert "门外" in find("#panel").inner_text()
     for i in range(4):
         if i:

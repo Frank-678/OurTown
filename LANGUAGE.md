@@ -145,7 +145,7 @@ roster      ::= player_spec ("," player_spec)+ ;
 
 ```ebnf
 statement        ::= meta | check | winner | winner_action | action
-                   | report_statement | point_statement ;
+                   | report_statement | report_control | point_statement ;
 
 check            ::= "check(" action ")"
                    | "check(" PLAYER "->" action ")" ;
@@ -159,11 +159,13 @@ report_statement ::= "report" PLAYER "on" PLAYER
                    | "rep" PLAYER PLAYER
                    | "@" PLAYER "!@" PLAYER ;
 
+report_control   ::= "claim" PLAYER | "pass" | "admit" | "contest" | "forfeit" ;
+
 point_statement  ::= ("point" | "rps") Throw Throw
                    | "(" Throw (":" | "|") Throw ")" ;
 ```
 
-Report is global and consumes no ordinary action right. Self-report is invalid. `report ... accidental`, `report ... deliberate`, `@A!@B:a`, and `@A!@B:d` are rejected because the movement syntax already fixed intent.
+Report is global and consumes no ordinary action right. Self-report is invalid. `report ... accidental`, `report ... deliberate`, `@A!@B:a`, and `@A!@B:d` are rejected because a reporter cannot assign intent.
 
 ## 7. Canonical actions
 
@@ -363,18 +365,13 @@ When defaults are off, omission is a command error; explicit selectors and all a
 
 A PendingViolation remains internally eligible for Report until the next contest winner is entered. No runtime reminder is emitted. Judge eligibility in the pre-action world. False reports each cost 0.5 HP independently of rollback and leave the actual case open.
 
-If a factual Report succeeds:
-
-- accidental: rollback, `-1 HP`, `V+1`, restore the original action right if the accused remains eligible;
-- deliberate: rollback, `-2.5 HP`, `V+1`, original action right remains spent.
-
-Rollback restores the complete pre-action world: players, positions, HP, stun, inventories, Aim, structures, ground items, cultivation/compatibility progress, and other game state. On an accused-wins C-class result, the same full rollback occurs first; only the accused's own resulting position may then be reapplied. No other illegal effect may survive.
+If a teammate files, `claim PLAYER` or `pass` must precede adjudication. An accidental case requires `admit` (rollback, 1 HP) or `contest` (irrevocable escalation) before any throws. A deliberate case accepts `point` or `forfeit`. A lost or forfeited defense revokes the action and costs 2.5 HP. An accused win costs the reporter 0.5 HP and uses the permitted-effect rule. None of these responses return the original action right.
 
 If the accused already has `V=2`, the violating instant bypasses Report and Point/RPS. With `dq-review off`, restore the complete snapshot, set `V=3`, disqualify immediately, and consume the action. With `dq-review on`, suspend at `town/admin/dq>`: `confirm` performs that DQ; `keep` accepts the triggering operation as valid with V still 2; `retry` rolls it back and restores the accused's action right for a new input.
 
 If the next contest winner is entered without Report, the terminal emits `CALLBACK`:
 
-- both intents: rollback, `V+1`, no Report-style HP penalty;
+- both intents add a strike with no Report HP penalty. Accidental effects roll back. Deliberate effects follow the same limits as a successful defense (see RULES.md section 15).
 - the violating action right remains spent, which forcibly skips the violator's corrected turn;
 - the newly submitted next-contest winner receives the current action right if still eligible.
 

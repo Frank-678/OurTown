@@ -17,8 +17,19 @@ void Game::recordPositionViolation(const string& name,Intent intent,const string
     }
 
 void Game::recordProvisionalViolation(const string& name,Intent intent,const string& operation,const WorldSnapshot& before,bool selfPositionOnly,const string& reason){
-        Player& q=p(name);bool positionChanged=before.players.at(name).location!=q.location;
-        pendingViolation={true,name,intent,selfPositionOnly?"self_teleport":"provisional_operation",before.players.at(name).location,q.location,positionChanged,turn,make_shared<WorldSnapshot>(before),true,operation};
+        Player& q=p(name);
+        // Classify the complete effect before independent false reports or
+        // adjudication penalties. This also catches collateral damage.
+        bool allowed=true;
+        for(const auto& [id,old]:before.players){
+            if(id==name)continue;
+            const auto& now=p(id);
+            if(now.hp<old.hp||(old.alive&&!now.alive)||(!old.disqualified&&now.disqualified)){
+                allowed=false;
+                break;
+            }
+        }
+        pendingViolation={true,name,intent,selfPositionOnly?"self_teleport":"provisional_operation",before.players.at(name).location,q.location,allowed,turn,make_shared<WorldSnapshot>(before),true,operation};
         log.push_back(name+" issues "+(intent==Intent::Deliberate?"cheat ":"")+operation+"; "+intentName(intent)+" violation effect is provisional. Rule: "+reason);
         finalizeThirdStrikeIfNeeded();
     }
@@ -69,13 +80,29 @@ DqReviewResult Game::resolvePendingDqReview(DqReviewDecision decision){
         return {decision,review.player,violation.turn};
     }
 
-optional<CallbackResult> Game::exOfficioIfNeeded(){
-        if(pendingDqReview.active)throw RuleError("Administrator DQ review is pending; winner submission and CALLBACK are suspended.");
-        if(!pendingViolation.active)return nullopt;
-        PendingViolation v=pendingViolation;pendingViolation={};rollbackPendingEffect(v);expireReactions(v.accused);Player& a=p(v.accused);addViolation(a);
-        log.push_back("CALLBACK "+intentName(v.intent)+": factual violation counted; no Report HP penalty; violating action right remains spent (forced skip). Submitted next-contest winner remains applicable if eligible.");
-        return CallbackResult{v.accused,v.intent};
+// Called only after the contest deadline passes or the accused wins.
+bool Game::settleViolationEffect(const PendingViolation& v){
+    const bool keep=v.intent==Intent::Deliberate&&v.effectApplied&&v.canKeep;
+    if(!keep||v.type=="self_teleport")rollbackPendingEffect(v);
+    if(keep){
+        if(v.type=="self_teleport")p(v.accused).location=v.afterLocation;
+        log.push_back("Deliberate violation: retained permitted effect of "+v.operation+".");
     }
+    expireReactions(v.accused);
+    return keep;
+}
+
+optional<CallbackResult> Game::exOfficioIfNeeded(){
+    if(pendingDqReview.active||reportCase.active)throw RuleError("Finish the current review first.");
+    if(!pendingViolation.active)return nullopt;
+    PendingViolation v=pendingViolation;
+    pendingViolation={};
+    const bool kept=settleViolationEffect(v);
+    addViolation(p(v.accused));
+    log.push_back("CALLBACK "+intentName(v.intent)+": "+(kept?"permitted effect retained":"effect revoked")+
+                  ", no Report HP penalty. The action right remains spent.");
+    return CallbackResult{v.accused,v.intent};
+}
 
 bool Game::eligibleBeforeCorrection(const string& name) const{
     const auto& v=pendingViolation;
@@ -107,6 +134,29 @@ void Game::report(const string& reporter,const string& accused){
         if(!eligibleBeforeCorrection(reporter))throw RuleError("Reporter is ineligible.");
         if(!players.count(accused)) throw RuleError("Unknown accused player.");
         if(reporter==accused)throw CommandError("Self-report is not allowed.");
+        if(p(reporter).team==p(accused).team){
+            reportCase={};
+            reportCase.active=true;
+            reportCase.offering=true;
+            reportCase.reporter=reporter;
+            reportCase.accused=accused;
+            log.push_back(reporter+" reports teammate "+accused+". Opponents may claim.");
+            return;
+        }
+        judgeReport(reporter,accused);
+    }
+
+void Game::claimReport(optional<string> challenger){
+    if(!reportCase.active||!reportCase.offering)throw CommandError("No teammate Report to claim.");
+    const string reporter=challenger.value_or(reportCase.reporter);
+    const string accused=reportCase.accused;
+    if(challenger&&(p(reporter).team==p(accused).team||!eligibleBeforeCorrection(reporter)))
+        throw CommandError("Only an eligible opponent may claim this Report.");
+    reportCase={};
+    judgeReport(reporter,accused);
+}
+
+void Game::judgeReport(const string& reporter,const string& accused){
         if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(reporter,accused);return;}
         Intent in=pendingViolation.intent;
         reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};
@@ -117,22 +167,35 @@ void Game::report(const string& reporter,const string& accused){
 int Game::rps(Throw a,Throw b){if(a==b)return 0;if((a==Throw::Rock&&b==Throw::Scissors)||(a==Throw::Paper&&b==Throw::Rock)||(a==Throw::Scissors&&b==Throw::Paper))return 1;return -1;}
 
 void Game::resolveReport(bool reporterWon){
-        if(!reportCase.active)throw RuleError("No active Report.");
-        ReportCase c=reportCase;reportCase={};
-        if(reporterWon){rollbackPendingEffect(c.violation);if(c.intent==Intent::Deliberate)expireReactions(c.accused);Player& acc=p(c.accused);addViolation(acc);if(acc.alive){double penalty=c.intent==Intent::Accidental?1.0:2.5;acc.hp-=penalty;ostringstream o;o<<"Reporter wins factual adjudication: "<<c.accused<<" loses "<<penalty<<" HP; original action right "<<(c.intent==Intent::Accidental?"is restored.":"remains spent.");log.push_back(o.str());checkDeath(acc);}if(c.intent==Intent::Accidental&&acc.alive){restoredActionRight=acc.name;turn=c.violation.turn;} }
-        else {
-            rollbackPendingEffect(c.violation);
-            expireReactions(c.accused);
-            if(c.violation.canPreserveIfAccusedWins){
-                p(c.accused).location=c.violation.afterLocation;
-                log.push_back("C-class partial preservation: only the accused's position remains -> "+c.violation.afterLocation+".");
-            }
-            Player& accNow=p(c.accused);Player& repNow=p(c.reporter);addViolation(accNow);if(repNow.alive){repNow.hp-=0.5;log.push_back("Accused wins C-class adjudication: accused gets no violation HP penalty; reporter loses 0.5 HP.");checkDeath(repNow);}
+    if(!reportCase.active||reportCase.offering)throw RuleError("No active adjudication.");
+    ReportCase c=reportCase;
+    reportCase={};
+    if(reporterWon){
+        rollbackPendingEffect(c.violation);
+        const bool accidental=c.intent==Intent::Accidental;
+        expireReactions(c.accused);
+        Player& acc=p(c.accused);
+        addViolation(acc);
+        if(acc.alive){
+            const double penalty=accidental?1.0:2.5;
+            acc.hp-=penalty;
+            log.push_back(c.accused+" loses "+(accidental?"1":"2.5")+" HP after rollback.");
+            checkDeath(acc);
         }
+        return;
     }
+    settleViolationEffect(c.violation);
+    addViolation(p(c.accused));
+    Player& reporter=p(c.reporter);
+    if(reporter.alive){
+        reporter.hp-=0.5;
+        log.push_back("Accused wins. Reporter loses 0.5 HP.");
+        checkDeath(reporter);
+    }
+}
 
 Hearing Game::answerReport(const string& response){
-    if(!reportCase.active)throw RuleError("No active Report.");
+    if(!reportCase.active||reportCase.offering)throw RuleError("No active adjudication.");
     auto& c=reportCase;
     if(c.intent==Intent::Accidental){
         if(response=="admit"){
@@ -154,7 +217,7 @@ Hearing Game::answerReport(const string& response){
 
 Hearing Game::adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture){
     auto& c=reportCase;
-    if(!c.active)throw RuleError("No active Report.");
+    if(!c.active||c.offering)throw RuleError("No active adjudication.");
     if(c.intent==Intent::Accidental)throw CommandError("Choose admit or contest before playing point.");
     ++c.rounds;
     log.push_back("point round "+to_string(c.rounds)+": reporter="+reporterGesture+", accused="+accusedGesture+".");

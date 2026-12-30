@@ -184,11 +184,11 @@ Actor-relative movement is available through `up`, `down`, `in`, and `out`. For 
 
 The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
 
-- both intents roll back the complete world snapshot, add `V+1`, and apply no Report HP penalty;
+- both intents add a strike without a Report HP penalty. Accidental actions roll back and deliberate actions may retain permitted effects.
 - the violating action right remains spent, forcing that corrected turn to be skipped;
 - the submitted next-contest winner receives the current action right if eligible.
 
-Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. On an accused-wins C-class result, the full snapshot is restored and only the accused's own resulting position may survive. Setup (or `--admin-dq-review on|off`) selects the `V=2` third-strike policy: off applies immediate rollback / `V=3` / DQ; on pauses for administrator `confirm`, `keep`, or `retry`.
+Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. An accused win allows non-harmful effects under [the same rule](RULES.md) as an unreported deliberate action. Setup (or `--admin-dq-review on|off`) selects the `V=2` third-strike policy: off applies immediate rollback / `V=3` / DQ; on pauses for administrator `confirm`, `keep`, or `retry`.
 
 Dog and Fly are hidden-window abilities: the terminal never announces Dog or Fly availability. After a legal Dog, the same player may use `fly <absolute-location>` as their immediately next ordinary action if they win that next contest. `query dog` and `query fly` reveal only the current actor's capability on demand.
 
@@ -233,11 +233,12 @@ report A on B
 rep A B
 @A!@B
 
-point rock scissors
-(r|s)
+claim C | pass
+admit | contest
+point rock scissors | (r|s) | forfeit
 ```
 
-Do not append `accidental`, `deliberate`, `a`, or `d`; intent came from the accused movement syntax.
+A teammate Report allows an opponent to claim the case. Otherwise pass. An accused player may admit an accidental violation or contest it at deliberate stakes. A deliberate case proceeds to Point or forfeit. No response restores the spent action right.
 
 ## Player-scoped defaults
 

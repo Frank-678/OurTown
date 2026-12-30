@@ -90,7 +90,7 @@ ScenarioSetup parseScenarioCode(const string& code){
     if(!header)throw RuleError("Empty scenario: expected OTMAP/1.");
     if(specs.size()<2)throw RuleError("OTMAP requires at least two player declarations.");
     set<string> teams;vector<PlayerSeed> roster;for(const string& name:playerOrder){auto& s=specs[name];teams.insert(lower(s.team));roster.push_back({s.name,s.team,s.initialHp,{s.defaults},true});}if(teams.size()<2)throw RuleError("OTMAP requires at least two declared teams.");
-    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.flyWindow={};game.pendingViolation={};game.pendingDqReview={};game.reportCase={};game.restoredActionRight.reset();game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
+    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.flyWindow={};game.pendingViolation={};game.pendingDqReview={};game.reportCase={};game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
     for(const string& name:playerOrder){auto& source=specs[name];Player& player=game.p(name);player.hp=source.hp;player.initialHp=source.initialHp;player.location=resolveLocationToken(game,source.location);player.stun=source.stun;player.stunCap=source.stunCap;player.violations=source.violations;player.cultivationCount=source.cultivation;player.lastOwnAction=source.lastOwnAction;
         player.knifeRun=source.knifeRun<0?(source.lastOwnAction=="get_knife"?1:0):min(2,source.knifeRun);
         if(player.knifeRun)player.lastOwnAction="get_knife";

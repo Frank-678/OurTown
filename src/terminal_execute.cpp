@@ -64,6 +64,10 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 finish(c);return true;
             }
             if(c=="suplex"){
+                if(none_of(game.players.begin(),game.players.end(),[&](const auto& entry){
+                    const auto& t=entry.second;
+                    return entry.first!=actor&&t.alive&&t.location==q.location;
+                }))return false;
                 begin("suplex");bool any=false;for(auto& [n,t]:game.players)if(n!=actor&&t.alive&&t.location==q.location){game.applyStun(t,2);any=true;}if(!any)return false;game.log.push_back(actor+" provisionally forces suplex.");finish("suplex");return true;
             }
             if(c=="pull"){
@@ -316,8 +320,11 @@ bool Terminal::executeAction(const string& actor,string line){
                 game.recordPositionViolation(actor,intent,command.canonical(),game.p(actor).location,*movementTarget,make_shared<WorldSnapshot>(before.worldSnapshot()));
             else if(forceViolationEffect(actor,command))
                 game.recordProvisionalViolation(actor,intent,command.canonical(),before.worldSnapshot(),false,e.what());
-            else
+            else{
+                // A failed provisional attempt may already have touched Aim.
+                game=before;
                 game.recordRevokedViolation(actor,intent,command.canonical(),e.what());
+            }
             cout<<(game.automaticThirdStrikeResolved?"AUTOMATIC THIRD-STRIKE DQ":game.pendingDqReview.active?"ADMINISTRATOR DQ REVIEW REQUIRED":"PROVISIONAL "+intentName(intent)+" violation")<<":\n";
             for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
             lastActionOutcome=game.automaticThirdStrikeResolved?"automatic_third_strike_dq":game.pendingDqReview.active?"pending_third_strike_dq_review":"provisional_"+intentName(intent)+"_violation";

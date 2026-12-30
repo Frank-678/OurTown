@@ -170,13 +170,13 @@ void selfTest() {
         if(g.p("A").location!="arena"||g.p("A").violations!=1||fabs(g.p("B").hp-3.5)>1e-9)
             throw runtime_error("C-class preservation failed");
     }
-    // 12. No Report before next contest: D-class correction, rollback, V+1, no HP penalty.
+    // 12. No Report before next contest: keep a deliberate move, V+1, no HP penalty.
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
         g.deliberateMove("A","arena");
         g.exOfficioIfNeeded();
-        if(g.p("A").location!=Game::inside("A")||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
+        if(g.p("A").location!="arena"||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
             throw runtime_error("D-class correction failed");
     }
     // 13. A confirmed DQ preserves inventory rather than treating it as natural death.
@@ -324,10 +324,10 @@ void selfTest() {
         t.parseReportGlobal("rep B A");t.parseReportGlobal("contest");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
         if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().p("A").violations!=1||fabs(t.inspectGame().p("B").hp-3.5)>1e-9)throw runtime_error("C-class self-position-only preservation failed");
     }
-    // 32. Reporter win restores the complete snapshot, then applies accidental penalties/right restoration.
+    // 32. Reporter win restores the complete snapshot, then applies the accidental penalty, with the right spent.
     {
         Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","open B");t.parseReportGlobal("rep B A");t.parseReportGlobal("admit");cout.rdbuf(old);
-        if(t.inspectGame().doors.at("B")!=DoorState::Closed||fabs(t.inspectGame().p("A").hp-3)>1e-9||t.inspectGame().p("A").violations!=1||t.currentActionActor()!=optional<string>("A"))throw runtime_error("Report full-snapshot rollback failed");
+        if(t.inspectGame().doors.at("B")!=DoorState::Closed||fabs(t.inspectGame().p("A").hp-3)>1e-9||t.inspectGame().p("A").violations!=1||t.currentActionActor())throw runtime_error("Report full-snapshot rollback failed");
     }
     // 33. Malformed/player-disabled syntax remains an error; a well-formed rule violation is consumed.
     {
@@ -605,7 +605,7 @@ void selfTest() {
         auto t=play(match(),"A -> open B\nrep B C\nrep C A\nadmit\n");
         const auto& g=t.inspectGame();
         if(g.p("B").hp!=3.5||g.p("A").hp!=3||g.p("A").violations!=1||
-           t.currentActionActor()!=optional<string>("A")||g.doors.at("B")!=DoorState::Closed)
+           t.currentActionActor()||g.turn!=2||g.doors.at("B")!=DoorState::Closed)
             throw runtime_error("false report interfered with a later valid report");
     }
     // 60. The opener may be an ally. Only the owner can react.
@@ -659,7 +659,7 @@ void selfTest() {
         auto t=play(match(),"A -> open B\nrep A A\nrep B A\nadmit\n");
         const auto& g=t.inspectGame();
         if(g.p("A").hp!=3||g.p("A").violations!=1||g.reportCase.active||g.p("B").hp!=4||
-           t.currentActionActor()!=optional<string>("A"))throw runtime_error("self-report changed adjudication");
+           t.currentActionActor())throw runtime_error("self-report changed adjudication");
     }
     // 65. A contest irrevocably raises the stakes even if the accused quits.
     for(const string& response:vector<string>{"contest\npoint r s","contest\nadmit\nforfeit"}){
@@ -682,7 +682,34 @@ void selfTest() {
         if(g.p("A").hp!=1.5||g.p("A").violations!=1||t.currentActionActor()||
            g.reportCase.active||g.doors.at("B")!=DoorState::Closed)throw runtime_error("forfeit penalty");
     }
-    cout<<"ALL SELF-TESTS PASSED (67 rule groups)\n";
+    // 68. Same illegal declaration has different stakes and no free retry.
+    for(const string& cmd:vector<string>{"A -> open B\nC\n","A -> cheat open B\nC\n",
+             "A -> open B\nrep B A\ncontest\npoint r p\npoint r r\npoint s s\n"}){
+        auto t=play(match(),cmd);
+        const auto& g=t.inspectGame();
+        bool ordinary=cmd=="A -> open B\nC\n";
+        if(g.doors.at("B")!=(ordinary?DoorState::Closed:DoorState::Open)||g.p("A").violations!=1||
+           g.p("A").hp!=4||g.turn!=2)throw runtime_error("deliberate environment benefit");
+    }
+    // 69. Direct and collateral damage is provisional even with a successful defense.
+    for(const string& ending:vector<string>{"B\n","rep B A\npoint r p\npoint r r\npoint p p\n"}){
+        auto g=match();g.p("B").location=g.p("C").location=g.p("A").location;
+        g.getKnife("A");g.p("A").stun=1;
+        auto t=play(g,"A -> cheat knife #2\n"+ending);
+        const auto& final=t.inspectGame();
+        if(final.p("B").hp!=(ending=="B\n"?4:3.5)||final.p("C").hp!=4||final.p("A").violations!=1)
+            throw runtime_error("harm survived deliberate settlement");
+    }
+    // 70. A teammate cannot rush a case into a friendly adjudication.
+    for(const string& answer:vector<string>{"claim C","pass"}){
+        auto g=match();g.p("B").team=g.p("A").team;
+        auto t=play(g,"A -> move church\nrep B A\nadmit\nclaim A\n"+answer+"\ncontest\npoint r p\npoint r r\npoint r r\n");
+        const auto& final=t.inspectGame();
+        if(final.reportCase.active||final.p("A").location!="church"||
+           final.p("B").hp!=(answer=="pass"?3.5:4)||final.p("C").hp!=(answer=="pass"?4:3.5))
+            throw runtime_error("wrong claimant was charged");
+    }
+    cout<<"ALL SELF-TESTS PASSED (70 rule groups)\n";
 
 }
 

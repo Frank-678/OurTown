@@ -71,6 +71,9 @@ bool Terminal::grant(const string& actor){
         // A provisional hit can make the next winner appear dead. Check the
         // corrected world before consuming the pending case.
         if(!game.eligibleBeforeCorrection(a))throw RuleError(a+" cannot receive an action right because they are not alive.");
+        const auto& pending=game.pendingViolation;
+        if(pending.active&&pending.intent==Intent::Deliberate&&pending.canKeep&&!game.p(a).alive)
+            throw RuleError(a+" cannot receive an action right because they are not alive.");
         size_t callbackLog=game.log.size();
         auto callback=game.exOfficioIfNeeded();
         if(callback){
@@ -87,13 +90,6 @@ bool Terminal::grant(const string& actor){
         }
         actionActor=a;cout<<"Action right -> "<<a<<".\n";return true;
     }
-
-void Terminal::applyRestoredActionRight(){
-        if(!game.restoredActionRight)return;
-        actionActor=*game.restoredActionRight;
-        cout<<"Action right CALLBACK -> "<<*actionActor<<".\n";
-        game.restoredActionRight.reset();
-}
 
 void Terminal::resolveAdministratorDqReview(string line){
         string decision=lower(trim(canonicalPunctuation(line)));

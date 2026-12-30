@@ -9,7 +9,11 @@ Hearing Terminal::parseReportGlobal(string line){
     const string c=lower(parts[0]);
     Game before=game;
     Hearing result=Hearing::Pending;
-    if(c=="admit"||c=="contest"||c=="forfeit"){
+    if(game.reportCase.offering){
+        if(c=="pass"&&parts.size()==1)game.claimReport(nullopt);
+        else if(c=="claim"&&parts.size()==2)game.claimReport(resolvePlayer(parts[1]));
+        else throw CommandError("Use claim PLAYER or pass.");
+    }else if(c=="admit"||c=="contest"||c=="forfeit"){
         if(parts.size()!=1)throw CommandError("Report responses take no arguments.");
         result=game.answerReport(c);
     }else if(c=="point"||c=="rps"){
@@ -37,7 +41,7 @@ Hearing Terminal::parseReportGlobal(string line){
     for(size_t i=before.log.size();i<game.log.size();++i)
         if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
     undoStack.push_back(std::move(before));
-    applyRestoredActionRight();
+    if(result!=Hearing::Pending)actionActor.reset();
     return result;
 }
 

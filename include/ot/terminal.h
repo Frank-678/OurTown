@@ -96,8 +96,6 @@ public:
 
     Hearing parseReportGlobal(string line);
 
-    void applyRestoredActionRight();
-
     void showCompleteAuditLog() const;
 
     filesystem::path saveAuditLog(filesystem::path target) const;

@@ -48,9 +48,9 @@ Terminal::CheckResult Terminal::runCheck(const string& expression,optional<strin
             cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_3_admin_review",detail.str()};
         }
         if(result.rfind("provisional_",0)==0&&probe.game.pendingViolation.active){
-            const auto& v=probe.game.pendingViolation;int severity=2;string effect="all state effects are provisional and fully rollback on Report/CALLBACK";
+            const auto& v=probe.game.pendingViolation;int severity=2;string effect=v.canKeep?"provisional; may stand only with deliberate intent and no Report or a successful defense":"provisional; harmful effects must roll back";
             if(!v.effectApplied){severity=1;effect="no deterministic state effect";}
-            else if(v.type=="self_teleport"){severity=1;effect="self-position only; it may survive only if the accused wins C-class";}
+            else if(v.type=="self_teleport")severity=1;
             detail<<"VIOLATION; intent="<<intentName(v.intent)<<"; severity="<<severity<<"; "<<effect<<'.';
             cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_"+to_string(severity),detail.str()};
         }

@@ -43,7 +43,7 @@ string boardState(const Terminal& t){
     out<<"}";
     const auto& r=g.reportCase;
     if(r.active)out<<",\"rps\":{\"from\":"<<quoteJson(r.reporter)<<",\"to\":"<<quoteJson(r.accused)
-                   <<",\"decision\":"<<(r.intent==Intent::Accidental)<<",\"round\":"<<r.rounds+1<<",\"sudden\":"<<r.deathMode<<'}';
+                   <<",\"offer\":"<<r.offering<<",\"decision\":"<<(!r.offering&&r.intent==Intent::Accidental)<<",\"round\":"<<r.rounds+1<<",\"sudden\":"<<r.deathMode<<'}';
     out<<"}";
     return out.str();
 }
@@ -94,24 +94,27 @@ string Terminal::boardInput(const string& input,bool preview){
     bool spent=false;
     auto audit=beginAuditedInput("board",actor,line);
     try{
-        if(verb=="rep"||verb=="report"||verb=="point"||verb=="rps"||verb=="admit"||verb=="contest"||verb=="forfeit"){
+        if(verb=="rep"||verb=="report"||verb=="point"||verb=="rps"||verb=="admit"||verb=="contest"||verb=="forfeit"||verb=="pass"||verb=="claim"){
             if(preview)throw CommandError("Only ordinary actions can be previewed.");
-            const bool dispute=game.reportCase.active;
+            const bool dispute=game.reportCase.active&&!game.reportCase.offering;
+            const bool mayKeep=game.reportCase.violation.canKeep;
             switch(parseReportGlobal(line)){
                 case Hearing::Admitted:ruling="admit";break;
                 case Hearing::Forfeit:ruling="forfeit";break;
                 case Hearing::ReporterWon:ruling="reporter";break;
-                case Hearing::AccusedWon:ruling="accused";break;
+                case Hearing::AccusedWon:ruling=mayKeep?"accused-kept":"accused";break;
                 case Hearing::Pending:break;
             }
             if(actionActor&&!game.p(*actionActor).alive)actionActor.reset();
-            kind=game.reportCase.active?"point":!dispute?"false-report":actionActor?"restored":"judged";
+            kind=game.reportCase.active?"point":!dispute?"false-report":"judged";
         }else if(game.reportCase.active)throw CommandError("Point round required.");
         else if(!actionActor){
             if(preview||verb!="win"||words.size()!=2)throw CommandError("Choose the winner.");
             const bool corrected=game.pendingViolation.active;
+            const auto& v=game.pendingViolation;
+            const bool kept=corrected&&v.intent==Intent::Deliberate&&v.effectApplied&&v.canKeep;
             grant(words[1]);
-            kind=corrected?"callback":"win";
+            kind=kept?"kept":corrected?"callback":"win";
         }else{
             if(isMeta(verb)||verb=="admin"||words.size()>40)throw CommandError("Enter one player action.");
             Game before=game;

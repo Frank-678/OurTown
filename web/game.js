@@ -41,6 +41,7 @@ function error(s){
   else message(s);
 }
 function explain(s){
+  if(/eligible opponent/.test(s))return '只有具备资格的其他阵营玩家可以抢举报。';
   if(/Choose admit/.test(s))return "被举报者请先选择认错或反抗。";
   if(/not alive|ineligible/.test(s))return '该玩家没有资格参与本次操作。';
   if(/jump-only/.test(s))return '这一步需要选择「跳跃」。';
@@ -88,8 +89,8 @@ function changes(before,after){
   });
   return parts.join('，');
 }
-const verdict={callback:'上一步回滚，违规者跳过行动',dq:'第三次违规，立即取消资格',
-  'false-report':'误报，举报人扣半血',restored:'裁决完成，恢复原行动权',judged:'裁决完成',retained:'保留行动权'};
+const verdict={kept:'有意违规的允许效果保留，记 1 次违规',callback:'上一步回滚，违规者跳过行动',dq:'第三次违规，立即取消资格',
+  'false-report':'误报，举报人扣半血',judged:'裁决完成',retained:'保留行动权'};
 function apply(step,replay=false){
   const r=send(step.cmd);
   if(!r.state){if(!replay)error(explain(r.error));return false}
@@ -103,10 +104,11 @@ function apply(step,replay=false){
       admit:accused+' 认错，撤销违规动作，扣 1 血',
       forfeit:accused+' 弃赛，有意违规判负，撤销动作并扣 2.5 血',
       reporter:reporter+' 赢得点杀，撤销违规动作，'+accused+' 扣 2.5 血',
-      accused:accused+' 赢得点杀，'+reporter+' 扣 0.5 血'
+      'accused-kept':accused+' 赢得点杀，允许的效果保留，'+reporter+' 扣 0.5 血',
+      accused:accused+' 赢得点杀，违规效果撤销，'+reporter+' 扣 0.5 血'
     }[r.ruling]+'。'+accused+' 记 1 次违规。'+next;
   }
-  log.push({turn:state.turn,label:step.label,ruling:r.ruling||r.kind==='callback'||r.kind==='false-report'||r.kind==='dq'?result:'',detail:[result,details].filter(Boolean).join('。')});
+  log.push({turn:state.turn,label:step.label,ruling:r.ruling||r.kind==='kept'||r.kind==='callback'||r.kind==='false-report'||r.kind==='dq'?result:'',detail:[result,details].filter(Boolean).join('。')});
   steps.push(step);state=r.state;
   if(!replay){
     dialog.close();save();render(true);
@@ -251,7 +253,7 @@ function action(value){
   function command(){
     if(raw){
       const str=$('#raw').value.trim();
-      if(!str||/^(new|try|state|rep|report|rps|point|win|admin|admit|contest|forfeit)\b/i.test(str))return null;
+      if(!str||/^(new|try|state|rep|report|rps|point|win|admin|admit|contest|forfeit|claim|pass)\b/i.test(str))return null;
       return {cmd:str,label:name(a.id)+' · '+str};
     }
     const params=[],labels=[];
@@ -286,7 +288,7 @@ function action(value){
     const r=send('try '+step.cmd),box=$('#preview');
     box.className='info '+(['ok','retained'].includes(r.kind)?'good':'warn');
     box.textContent=r.state?[
-      {violation:'这一步违规，效果暂时生效，可能被举报或回滚。',dq:'第三次违规，会被取消资格。',retained:'保留行动权。',ok:'可行。'}[r.kind],
+      {violation:'这一步违规，效果暂时生效。无意必退，反抗会升级为有意。',dq:'第三次违规，会被取消资格。',retained:'保留行动权。',ok:'可行。'}[r.kind],
       changes(state,r.state)].join(' '):explain(r.error);
   }
   $('#action').oninput=preview;
@@ -323,11 +325,18 @@ function render(focus=false){
   if(winner){
     content+=`<h2>${team(winner)}获胜！</h2><p>${ps.filter(p=>p.team===winner).map(p=>who(p.id)).join('、')} 赢得了这场对局。</p>
       <div class="stack">${btn('history','回顾对局')}${btn('start','新对局','gold')}</div>`;
+  }else if(rps?.offer){
+    const opponents=ps.filter(p=>p.team!==get(rps.to).team);
+    content+=`<h2>谁想抢举报？</h2>
+      <p>${who(rps.from)} 举报了队友 ${who(rps.to)}。对方阵营可以接手，先抢到的人负责这次举报。</p>
+      <div class="stack">
+      ${opponents.map(p=>btn('claim',art.face(idx(p.id))+who(p.id)+' 抢举报','person',p.id)).join('')}
+      ${btn('claim','无人抢，原举报人继续','gold')}</div>`;
   }else if(rps?.decision){
     content+=`<h2>${who(rps.to)}，是否反抗？</h2>
       <p>${who(rps.from)} 举报了这一步。由被举报人选择，先决定再出拳。</p>
       <div class="stack">
-      ${btn('response','<span>认错<small>撤销这一步，扣 1 血。活着就能重走。</small></span>'+icon('arrow'),'choice','admit')}
+      ${btn('response','<span>认错<small>撤销这一步，扣 1 血。这一步用掉。</small></span>'+icon('arrow'),'choice','admit')}
       ${btn('confirmContest','<span>反抗<small>转为有意违规。点杀输或弃赛扣 2.5 血，并失去这一步。</small></span>'+icon('arrow'),'choice gold')}
       </div>`;
   }else if(rps){
@@ -410,8 +419,8 @@ function help(){
     ['瞄准与开火','远程武器不能在民房内使用。先取枪、取弹、装弹，再瞄准地点并开枪。射后仍瞄准原地，别人走开就会打空。给同一把枪上膛保留瞄准，换枪上膛或改做其他事会取消。'],
     ['伤害和穿透','普通刀打同地点的其他人。飞刀要等高瞄准，掷出后落地。枪走门线依次打门外、门、屋内，走窗线依次打窗、屋内。普通弹只打第一个有实体的层，穿甲弹贯穿所有层，每层命中的人各扣 1 血，队友也会受伤。'],
     ['关门打狗与飞行','房主在自家屋内，任何其他人从外面开门后，房主紧接着赢可发动关门打狗。两人换位，门关闭但不上锁。房主再紧接着赢可飞去任意位置。错过即失效。'],
-    ['举报和点杀','在下一把赢家录入前举报。举报人前三轮赢一轮即胜，三平加赛至分出胜负，其余情况被举报者胜。误报扣半血。违规动作导致的临时倒下不剥夺举报权。'],
-    ['违规与回滚','无意违规可以认错，扣 1 血并回滚，活着就重走。反抗会转为有意违规，不能反悔。有意违规必须点杀，输或弃赛扣 2.5 血并失去这一步。被举报者赢时举报人扣半血，违规动作仅可保留本人落点。无人举报时，提交下一把赢家后回滚，跳过违规者这一步。每次确认违规记一次，第三次直接取消资格。'],
+    ['举报和点杀','在下一把赢家录入前举报。同队举报时先问其他阵营谁想抢举报。举报人前三轮赢一轮即胜，三平加赛至分出胜负，其余情况被举报者胜。误报扣半血。违规动作导致的临时倒下不剥夺举报权。'],
+    ['违规与回滚','无意违规可以认错，扣 1 血并回滚，这一步用掉。反抗会转为有意违规，不能反悔。有意违规必须点杀，输或弃赛扣 2.5 血并失去这一步。被举报者赢时举报人扣半血，未伤害别人的效果可保留，造成伤害则整步撤销。无人举报时，无意违规回滚，有意违规可保留允许的收益。两者都不罚血，这一步都用掉。每次确认违规记一次，第三次直接取消资格。'],
     ['操作方式','按 Tab 选控件、回车确认、Esc 关弹窗。取得行动权后按 / 搜索。练习局可以预览，正式局自行判断，提交后不能撤回。所有人共用一个屏幕，记录只保存在本机。']
   ];
   modal('玩法手册',sections.map(([l,s],i)=>`<details ${i===0?'open':''}><summary>${l}</summary><p>${s}</p></details>`).join(''));
@@ -423,6 +432,7 @@ const go={
   winner:k=>apply({cmd:'win '+k,label:name(k)+' 赢得定当锤'}),
   classic:()=>{const [k,s]=classic[state.classic];apply({cmd:'compat '+k,label:name(state.actor)+' · '+s})},
   refuse:()=>apply({cmd:'refuse',label:name(state.actor)+' 拒绝接龙'}),
+  claim:k=>apply({cmd:k?'claim '+k:'pass',label:k?name(k)+' 抢到举报':'无人抢举报'}),
   confirmContest:()=>modal('反抗后不能改为认错',`<p>有意违规需要点杀。输或弃赛扣 2.5 血，不能重走。即使点杀获胜，也会记 1 次违规。</p><div class="options">${btn('close','返回')}${btn('response','确认反抗','gold','contest')}</div>`),
   confirmForfeit:()=>modal('确认放弃点杀？',`<p>被举报者直接判负，扣 2.5 血，撤销这一步且不再重走。</p><div class="options">${btn('close','继续点杀')}${btn('response','确认弃赛','gold','forfeit')}</div>`),
   response:cmd=>apply({cmd,label:name(state.rps.to)+' · '+({admit:'认错',contest:'反抗，转为有意违规',forfeit:'弃赛'}[cmd])}),

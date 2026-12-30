@@ -142,7 +142,7 @@ struct PendingViolation {
     string type; // currently: self_teleport
     string beforeLocation;
     string afterLocation;
-    bool canPreserveIfAccusedWins=false;
+    bool canKeep=false;
     int turn=0;
     shared_ptr<WorldSnapshot> beforeWorld;
     bool effectApplied=false;
@@ -161,6 +161,7 @@ struct ReportCase {
     int reporterWins=0;
     int accusedWins=0;
     bool deathMode=false;
+    bool offering=false;
 };
 
 struct CallbackResult {

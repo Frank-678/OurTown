@@ -20,7 +20,6 @@ public:
     PendingViolation pendingViolation;
     PendingDqReview pendingDqReview;
     ReportCase reportCase;
-    optional<string> restoredActionRight;
     bool administratorDqReviewEnabled=false;
     bool automaticThirdStrikeResolved=false;
 
@@ -140,12 +139,17 @@ public:
 
     DqReviewResult resolvePendingDqReview(DqReviewDecision decision);
 
+    bool settleViolationEffect(const PendingViolation& v);
     optional<CallbackResult> exOfficioIfNeeded();
 
     bool eligibleBeforeCorrection(const string& player) const;
     void falseReport(const string& reporter,const string& accused);
 
     void report(const string& reporter,const string& accused);
+    void claimReport(optional<string> challenger);
+private:
+    void judgeReport(const string& reporter,const string& accused);
+public:
 
     static int rps(Throw a,Throw b);
 
