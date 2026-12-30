@@ -34,7 +34,9 @@ createTown().then(module => {
   send('rep C B','false-report');
   send('rep C A','point');
   send('win B','error');
-  const restored=send('point rock scissors','restored');
+  send('point rock scissors','error');
+  assert.equal(send('state','state').rps.decision,true);
+  const restored=send('admit','restored');
   assert.equal(restored.actor,'A');
   assert.equal(restored.players[0].at,'B:outside');
   assert.equal(restored.players[0].hp,1);
@@ -58,6 +60,8 @@ createTown().then(module => {
   start();
   play('A','move church');
   send('rep C A','point');
+  assert.equal(send('contest','point').rps.decision,false);
+  send('admit','error');
   for(let i=0;i<3;i++)assert.equal(send('point paper paper','point').rps.sudden,i===2);
   const kept=send('point rock paper','judged');
   assert.equal(kept.players[0].at,'church');
@@ -87,7 +91,16 @@ createTown().then(module => {
   assert.equal(temp.players[1].alive,false);
   assert.equal(temp.winner,'');
   send('rep B A','point');
+  send('contest','point');
   assert.equal(send('point rock scissors','judged').winner,'b');
+
+  start();
+  play('C','cheat open A');
+  assert.equal(send('rep A C','point').rps.decision,false);
+  send('admit','error');
+  const loss=send('forfeit','judged');
+  assert.equal(loss.players[2].hp,2.5);
+  assert.equal(loss.players[0].door,'closed');
 
   send('new A:a,B:b 11','state');
   play('A','compat small-knife');

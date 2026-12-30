@@ -43,7 +43,7 @@ string boardState(const Terminal& t){
     out<<"}";
     const auto& r=g.reportCase;
     if(r.active)out<<",\"rps\":{\"from\":"<<quoteJson(r.reporter)<<",\"to\":"<<quoteJson(r.accused)
-                   <<",\"round\":"<<r.rounds+1<<",\"sudden\":"<<r.deathMode<<'}';
+                   <<",\"decision\":"<<(r.intent==Intent::Accidental)<<",\"round\":"<<r.rounds+1<<",\"sudden\":"<<r.deathMode<<'}';
     out<<"}";
     return out.str();
 }
@@ -87,17 +87,23 @@ string Terminal::boardInput(const string& input,bool preview){
         throw CommandError("Enter one action.");
     const auto words=split_ws(fieldSeparated(line));
     if(words.empty())throw CommandError("Empty action.");
-    string verb=lower(words[0]),kind="ok";
+    string verb=lower(words[0]),kind="ok",ruling;
     const string actor=actionActor.value_or("");
     if(game.pendingDqReview.active||(!game.pendingViolation.active&&!game.reportCase.active&&game.winnerTeam()))
         throw CommandError("Match is over.");
     bool spent=false;
     auto audit=beginAuditedInput("board",actor,line);
     try{
-        if(verb=="rep"||verb=="report"||verb=="point"||verb=="rps"){
+        if(verb=="rep"||verb=="report"||verb=="point"||verb=="rps"||verb=="admit"||verb=="contest"||verb=="forfeit"){
             if(preview)throw CommandError("Only ordinary actions can be previewed.");
             const bool dispute=game.reportCase.active;
-            parseReportGlobal(line);
+            switch(parseReportGlobal(line)){
+                case Hearing::Admitted:ruling="admit";break;
+                case Hearing::Forfeit:ruling="forfeit";break;
+                case Hearing::ReporterWon:ruling="reporter";break;
+                case Hearing::AccusedWon:ruling="accused";break;
+                case Hearing::Pending:break;
+            }
             if(actionActor&&!game.p(*actionActor).alive)actionActor.reset();
             kind=game.reportCase.active?"point":!dispute?"false-report":actionActor?"restored":"judged";
         }else if(game.reportCase.active)throw CommandError("Point round required.");
@@ -125,7 +131,7 @@ string Terminal::boardInput(const string& input,bool preview){
         completeAuditedInput(audit,"board","invalid",e.what(),false);
         throw;
     }
-    return "{\"kind\":"+quoteJson(kind)+",\"state\":"+boardState(*this)+"}";
+    return "{\"kind\":"+quoteJson(kind)+",\"ruling\":"+quoteJson(ruling)+",\"state\":"+boardState(*this)+"}";
 }
 } // namespace ot
 

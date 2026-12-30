@@ -66,7 +66,7 @@ void Terminal::run(){
             optional<ActiveInputAudit> activeAudit;
             try {
                 if(game.reportCase.active){
-                    string prompt="town/report";cout<<prompt<<"> ";string raw;if(!getline(cin,raw))break;activeAudit=beginAuditedInput(prompt,"",raw);string line=canonicalPunctuation(trim(raw));
+                    string prompt=game.reportCase.intent==Intent::Accidental?"town/report [admit | contest]":"town/report [point | forfeit]";cout<<prompt<<"> ";string raw;if(!getline(cin,raw))break;activeAudit=beginAuditedInput(prompt,"",raw);string line=canonicalPunctuation(trim(raw));
                     if(line.empty()){completeAuditedInput(*activeAudit,"empty_input","noop","",false);activeAudit.reset();continue;}
                     if(auto expression=checkPayload(line)){auto checked=runCheck(*expression,nullopt);completeAuditedInput(*activeAudit,"check",checked.outcome,checked.detail,false);activeAudit.reset();continue;}
                     auto pt=split_ws(fieldSeparated(line));if(isAdministratorReviewRequest(pt)){openAdministratorReview();completeAuditedInput(*activeAudit,"administrator_review","opened","",false);activeAudit.reset();continue;}if(meta(pt)){completeAuditedInput(*activeAudit,"meta","accepted","",false);activeAudit.reset();continue;}

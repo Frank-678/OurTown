@@ -321,12 +321,12 @@ void selfTest() {
     {
         Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","move t3");
         if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9)throw runtime_error("provisional self-position effect failed");
-        t.parseReportGlobal("rep B A");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
+        t.parseReportGlobal("rep B A");t.parseReportGlobal("contest");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
         if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().p("A").violations!=1||fabs(t.inspectGame().p("B").hp-3.5)>1e-9)throw runtime_error("C-class self-position-only preservation failed");
     }
     // 32. Reporter win restores the complete snapshot, then applies accidental penalties/right restoration.
     {
-        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","open B");t.parseReportGlobal("rep B A");t.parseReportGlobal("point rock scissors");cout.rdbuf(old);
+        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","open B");t.parseReportGlobal("rep B A");t.parseReportGlobal("admit");cout.rdbuf(old);
         if(t.inspectGame().doors.at("B")!=DoorState::Closed||fabs(t.inspectGame().p("A").hp-3)>1e-9||t.inspectGame().p("A").violations!=1||t.currentActionActor()!=optional<string>("A"))throw runtime_error("Report full-snapshot rollback failed");
     }
     // 33. Malformed/player-disabled syntax remains an error; a well-formed rule violation is consumed.
@@ -531,7 +531,7 @@ void selfTest() {
     {
         auto g=match();g.p("A").location="arena";
         int gun=g.getGun("A").id;g.aim("A",gun,"church");
-        auto t=play(g,"A -> move t3\nrep B A\n(r|p)\n(r|r)\n(r|r)\n");
+        auto t=play(g,"A -> move t3\nrep B A\ncontest\n(r|p)\n(r|r)\n(r|r)\n");
         const auto& a=t.inspectGame().p("A");
         if(!a.aim||a.aim->weaponId!=gun||a.lastOwnAction!="aim"||a.location!=Game::tower(3)||a.violations!=1)
             throw runtime_error("C-class failed to restore non-position state");
@@ -545,7 +545,7 @@ void selfTest() {
     };
     // 52. Provisional death cannot silence the last opponent or decide victory.
     {
-        auto t=play(fatal(),"A -> knife #2\nrep B A\n(r|s)\n");
+        auto t=play(fatal(),"A -> knife #2\nrep B A\nadmit\n");
         const Game& g=t.inspectGame();
         if(!g.p("B").alive||g.p("A").alive||g.winnerTeam()!=optional<string>("b")||g.p("A").violations!=1)
             throw runtime_error("provisional casualty could not report");
@@ -602,7 +602,7 @@ void selfTest() {
     }
     // 59. B's mistake must not protect A from C's timely report.
     {
-        auto t=play(match(),"A -> open B\nrep B C\nrep C A\npoint r s\n");
+        auto t=play(match(),"A -> open B\nrep B C\nrep C A\nadmit\n");
         const auto& g=t.inspectGame();
         if(g.p("B").hp!=3.5||g.p("A").hp!=3||g.p("A").violations!=1||
            t.currentActionActor()!=optional<string>("A")||g.doors.at("B")!=DoorState::Closed)
@@ -631,7 +631,7 @@ void selfTest() {
         g.ordinaryMove("A",Game::inside("B"));
         if(!g.pendingViolation.active||g.p("A").location!=Game::inside("B"))
             throw runtime_error("door crossing was not provisional");
-        g.report("B","A");g.pointRound(Throw::Rock,Throw::Scissors);
+        g.report("B","A");g.answerReport("admit");
         if(g.p("A").location!=Game::outside("B")||g.p("A").hp!=3||g.doors.at("B")!=door)
             throw runtime_error("door Report failed");
     }
@@ -656,12 +656,33 @@ void selfTest() {
     }
     // 64. Self-report neither costs HP nor seals a valid third-party case.
     {
-        auto t=play(match(),"A -> open B\nrep A A\nrep B A\npoint r s\n");
+        auto t=play(match(),"A -> open B\nrep A A\nrep B A\nadmit\n");
         const auto& g=t.inspectGame();
         if(g.p("A").hp!=3||g.p("A").violations!=1||g.reportCase.active||g.p("B").hp!=4||
            t.currentActionActor()!=optional<string>("A"))throw runtime_error("self-report changed adjudication");
     }
-    cout<<"ALL SELF-TESTS PASSED (64 rule groups)\n";
+    // 65. A contest irrevocably raises the stakes even if the accused quits.
+    for(const string& response:vector<string>{"contest\npoint r s","contest\nadmit\nforfeit"}){
+        auto t=play(match(),"A -> open B\nrep B A\n"+response+"\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=1.5||g.p("A").violations!=1||t.currentActionActor()||
+           g.reportCase.active||g.doors.at("B")!=DoorState::Closed)
+            throw runtime_error("a contested case was downgraded");
+    }
+    // 66. An accidental case must receive a response first. No free RPS probe.
+    {
+        auto t=play(match(),"A -> open B\nrep B A\npoint r s\nforfeit\n");
+        const auto& c=t.inspectGame().reportCase;
+        if(!c.active||c.rounds||c.intent!=Intent::Accidental)throw runtime_error("missing response accepted");
+    }
+    // 67. A declared deliberate violation has no admission option.
+    {
+        auto t=play(match(),"A -> cheat open B\nrep B A\nadmit\nforfeit\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=1.5||g.p("A").violations!=1||t.currentActionActor()||
+           g.reportCase.active||g.doors.at("B")!=DoorState::Closed)throw runtime_error("forfeit penalty");
+    }
+    cout<<"ALL SELF-TESTS PASSED (67 rule groups)\n";
 
 }
 

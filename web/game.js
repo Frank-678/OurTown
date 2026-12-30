@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), dialog=$('dialog');
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const demo={practice:true,seats:[['小麦',1,2],['阿蓝',1,2],['大橘',2,5]].map(([name,team,hp])=>({name,team,hp,agree:true,auto:true}))};
 const id=i=>String.fromCharCode(65+i), idx=k=>k.charCodeAt(0)-65;
-const key='our-town.offline.v1';
+const key='our-town.offline.v2';
 let config, state, send, list=false, log=[], steps=[], timer;
 const name=k=>config.seats[idx(k)].name;
 const who=k=>esc(name(k));
@@ -41,6 +41,7 @@ function error(s){
   else message(s);
 }
 function explain(s){
+  if(/Choose admit/.test(s))return "被举报者请先选择认错或反抗。";
   if(/not alive|ineligible/.test(s))return '该玩家没有资格参与本次操作。';
   if(/jump-only/.test(s))return '这一步需要选择「跳跃」。';
   if(/ordinary movement/.test(s))return '这段路请用「移动」。';
@@ -93,8 +94,19 @@ function apply(step,replay=false){
   const r=send(step.cmd);
   if(!r.state){if(!replay)error(explain(r.error));return false}
   const details=changes(state,r.state);
-  const result=verdict[r.kind]||'';
-  log.push({turn:state.turn,label:step.label,detail:[result,details].filter(Boolean).join('。')});
+  const rps=state.rps;
+  let result=verdict[r.kind]||'';
+  if(r.ruling){
+    const accused=name(rps.to),reporter=name(rps.from);
+    const next=r.state.winner?'对局结束':r.state.actor?name(r.state.actor)+' 重新行动':'重新定当锤';
+    result={
+      admit:accused+' 认错，撤销违规动作，扣 1 血',
+      forfeit:accused+' 弃赛，有意违规判负，撤销动作并扣 2.5 血',
+      reporter:reporter+' 赢得点杀，撤销违规动作，'+accused+' 扣 2.5 血',
+      accused:accused+' 赢得点杀，'+reporter+' 扣 0.5 血'
+    }[r.ruling]+'。'+accused+' 记 1 次违规。'+next;
+  }
+  log.push({turn:state.turn,label:step.label,ruling:r.ruling||r.kind==='callback'||r.kind==='false-report'||r.kind==='dq'?result:'',detail:[result,details].filter(Boolean).join('。')});
   steps.push(step);state=r.state;
   if(!replay){
     dialog.close();save();render(true);
@@ -233,13 +245,13 @@ function action(value){
   const marked=!raw&&!['dog','fly','jump'].includes(k);
   modal(label,`${profile(a)}<p>${desc}</p>${aim(a)}
     <form id="action" class="stack">${content}
-    ${marked?'<label class="check"><input id="cheat" type="checkbox">标记为故意违规（cheat）</label>':''}
+    ${marked?'<label class="check"><input id="cheat" type="checkbox">申报有意违规（cheat）</label>':''}
     <div id="preview" aria-live="polite"></div>
     <div class="options">${btn('catalog','全部动作')}<button class="gold">确认行动</button></div></form>`,raw?'#raw':null);
   function command(){
     if(raw){
       const str=$('#raw').value.trim();
-      if(!str||/^(new|try|state|rep|report|rps|point|win|admin)\b/i.test(str))return null;
+      if(!str||/^(new|try|state|rep|report|rps|point|win|admin|admit|contest|forfeit)\b/i.test(str))return null;
       return {cmd:str,label:name(a.id)+' · '+str};
     }
     const params=[],labels=[];
@@ -307,15 +319,23 @@ function render(focus=false){
   const {rps,players:ps,turn,winner}=state;
   const teams=new Set(ps.map(p=>p.team));
   let content=`<div class="row"><span class="tag">第 ${turn} 把</span><small>${ps.length} 人 · ${teams.size} 个阵营</small></div>`;
+  if(log.at(-1)?.ruling)content+=`<div class="note" role="status">${esc(log.at(-1).ruling)}</div>`;
   if(winner){
     content+=`<h2>${team(winner)}获胜！</h2><p>${ps.filter(p=>p.team===winner).map(p=>who(p.id)).join('、')} 赢得了这场对局。</p>
       <div class="stack">${btn('history','回顾对局')}${btn('start','新对局','gold')}</div>`;
+  }else if(rps?.decision){
+    content+=`<h2>${who(rps.to)}，是否反抗？</h2>
+      <p>${who(rps.from)} 举报了这一步。由被举报人选择，先决定再出拳。</p>
+      <div class="stack">
+      ${btn('response','<span>认错<small>撤销这一步，扣 1 血。活着就能重走。</small></span>'+icon('arrow'),'choice','admit')}
+      ${btn('confirmContest','<span>反抗<small>转为有意违规。点杀输或弃赛扣 2.5 血，并失去这一步。</small></span>'+icon('arrow'),'choice gold')}
+      </div>`;
   }else if(rps){
     content+=`<h2>举报裁决 · ${rps.sudden?'决胜':('第 '+rps.round+' 轮')}</h2>
       <p>${rps.sudden?'前三轮全平，接下来先赢者胜。':'举报者赢一次即胜。前三轮未赢且有负则败，全平加赛。'}请同时出拳，再记录双方结果。</p>
       <div class="stack">${select('reporter','举报者 · '+name(rps.from),hands)}
       ${select('accused','被举报者 · '+name(rps.to),hands)}
-      ${btn('point','提交本轮出拳','gold')}</div>`;
+      ${btn('point','提交本轮出拳','gold')}${btn('confirmForfeit','放弃点杀，直接判负','text')}</div>`;
   }else if(state.actor)content+=actorPanel(actor());
   else{
     content+=`<h2>谁赢了定当锤？</h2><p>在桌上猜拳，点选赢家。每赢一把走一步。</p>
@@ -391,7 +411,7 @@ function help(){
     ['伤害和穿透','普通刀打同地点的其他人。飞刀要等高瞄准，掷出后落地。枪走门线依次打门外、门、屋内，走窗线依次打窗、屋内。普通弹只打第一个有实体的层，穿甲弹贯穿所有层，每层命中的人各扣 1 血，队友也会受伤。'],
     ['关门打狗与飞行','房主在自家屋内，任何其他人从外面开门后，房主紧接着赢可发动关门打狗。两人换位，门关闭但不上锁。房主再紧接着赢可飞去任意位置。错过即失效。'],
     ['举报和点杀','在下一把赢家录入前举报。举报人前三轮赢一轮即胜，三平加赛至分出胜负，其余情况被举报者胜。误报扣半血。违规动作导致的临时倒下不剥夺举报权。'],
-    ['违规与回滚','举报人赢，普通违规扣 1 血，仍存活则重走。故意违规扣 2.5 血并失去这一步。被举报者赢时举报人扣半血，违规动作仅可保留本人落点。无人举报时，提交下一把赢家后回滚，跳过违规者这一步。每次确认违规记一次，第三次直接取消资格。'],
+    ['违规与回滚','无意违规可以认错，扣 1 血并回滚，活着就重走。反抗会转为有意违规，不能反悔。有意违规必须点杀，输或弃赛扣 2.5 血并失去这一步。被举报者赢时举报人扣半血，违规动作仅可保留本人落点。无人举报时，提交下一把赢家后回滚，跳过违规者这一步。每次确认违规记一次，第三次直接取消资格。'],
     ['操作方式','按 Tab 选控件、回车确认、Esc 关弹窗。取得行动权后按 / 搜索。练习局可以预览，正式局自行判断，提交后不能撤回。所有人共用一个屏幕，记录只保存在本机。']
   ];
   modal('玩法手册',sections.map(([l,s],i)=>`<details ${i===0?'open':''}><summary>${l}</summary><p>${s}</p></details>`).join(''));
@@ -403,6 +423,9 @@ const go={
   winner:k=>apply({cmd:'win '+k,label:name(k)+' 赢得定当锤'}),
   classic:()=>{const [k,s]=classic[state.classic];apply({cmd:'compat '+k,label:name(state.actor)+' · '+s})},
   refuse:()=>apply({cmd:'refuse',label:name(state.actor)+' 拒绝接龙'}),
+  confirmContest:()=>modal('反抗后不能改为认错',`<p>有意违规需要点杀。输或弃赛扣 2.5 血，不能重走。即使点杀获胜，也会记 1 次违规。</p><div class="options">${btn('close','返回')}${btn('response','确认反抗','gold','contest')}</div>`),
+  confirmForfeit:()=>modal('确认放弃点杀？',`<p>被举报者直接判负，扣 2.5 血，撤销这一步且不再重走。</p><div class="options">${btn('close','继续点杀')}${btn('response','确认弃赛','gold','forfeit')}</div>`),
+  response:cmd=>apply({cmd,label:name(state.rps.to)+' · '+({admit:'认错',contest:'反抗，转为有意违规',forfeit:'弃赛'}[cmd])}),
   point:()=>{
     const x=$('#reporter'),y=$('#accused');
     apply({cmd:'point '+x.value+' '+y.value,label:name(state.rps.from)+' 出'+x.selectedOptions[0].textContent+'，'+name(state.rps.to)+' 出'+y.selectedOptions[0].textContent});

@@ -78,7 +78,8 @@ Cultivation / violation / Report
   cheat move B.roof | teleport B.roof | ~~>B.roof | ~>B.roof
   A marked action is accepted only if its unmarked base action is currently illegal.
   report A on B | rep A B | @A!@B
-  point r s | rps rock scissors | (r:s)
+  admit | contest                    accept the accidental penalty or escalate irrevocably
+  point r s | rps rock scissors | (r:s) | forfeit   deliberate case only
   Intent cannot be typed: ordinary syntax derives accidental; marked syntax derives deliberate.
   After a winner is set, a well-formed but illegal actor action becomes a provisional violation.
   Its effect remains provisional; only self-position may survive an accused-wins C-class result.

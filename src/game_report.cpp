@@ -111,12 +111,14 @@ void Game::report(const string& reporter,const string& accused){
         Intent in=pendingViolation.intent;
         reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};
         pendingViolation={};
-        log.push_back(reporter+" Reports "+accused+". Point/RPS adjudication begins (intent="+intentName(in)+").");
+        log.push_back(reporter+" Reports "+accused+". Adjudication begins (intent="+intentName(in)+").");
     }
 
 int Game::rps(Throw a,Throw b){if(a==b)return 0;if((a==Throw::Rock&&b==Throw::Scissors)||(a==Throw::Paper&&b==Throw::Rock)||(a==Throw::Scissors&&b==Throw::Paper))return 1;return -1;}
 
-void Game::resolveReport(bool reporterWon){ReportCase c=reportCase;reportCase={};
+void Game::resolveReport(bool reporterWon){
+        if(!reportCase.active)throw RuleError("No active Report.");
+        ReportCase c=reportCase;reportCase={};
         if(reporterWon){rollbackPendingEffect(c.violation);if(c.intent==Intent::Deliberate)expireReactions(c.accused);Player& acc=p(c.accused);addViolation(acc);if(acc.alive){double penalty=c.intent==Intent::Accidental?1.0:2.5;acc.hp-=penalty;ostringstream o;o<<"Reporter wins factual adjudication: "<<c.accused<<" loses "<<penalty<<" HP; original action right "<<(c.intent==Intent::Accidental?"is restored.":"remains spent.");log.push_back(o.str());checkDeath(acc);}if(c.intent==Intent::Accidental&&acc.alive){restoredActionRight=acc.name;turn=c.violation.turn;} }
         else {
             rollbackPendingEffect(c.violation);
@@ -129,15 +131,51 @@ void Game::resolveReport(bool reporterWon){ReportCase c=reportCase;reportCase={}
         }
     }
 
-void Game::adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture){auto& c=reportCase;c.rounds++;log.push_back("point round "+to_string(c.rounds)+": reporter="+reporterGesture+", accused="+accusedGesture+".");
-        if(res>0){c.reporterWins++;resolveReport(true);return;}if(res<0)c.accusedWins++;
-        if(c.deathMode){if(res<0)resolveReport(false);return;}
-        if(c.rounds>=3){if(c.accusedWins>0){resolveReport(false);return;}c.deathMode=true;log.push_back("First three adjudication rounds were ties. Death mode: continue until the first non-tie.");}
+Hearing Game::answerReport(const string& response){
+    if(!reportCase.active)throw RuleError("No active Report.");
+    auto& c=reportCase;
+    if(c.intent==Intent::Accidental){
+        if(response=="admit"){
+            log.push_back(c.accused+" admits the accidental violation.");
+            resolveReport(true);
+            return Hearing::Admitted;
+        }
+        if(response!="contest")throw CommandError("Choose admit or contest.");
+        c.intent=Intent::Deliberate;
+        c.violation.intent=Intent::Deliberate;
+        log.push_back(c.accused+" contests the Report. Deliberate stakes now apply.");
+        return Hearing::Pending;
     }
+    if(response!="forfeit")throw CommandError("Play point or forfeit. A contest cannot be downgraded.");
+    log.push_back(c.accused+" forfeits the deliberate case.");
+    resolveReport(true);
+    return Hearing::Forfeit;
+}
 
-void Game::pointRound(Throw reporterThrow,Throw accusedThrow){
-        if(!reportCase.active)throw RuleError("No active Report adjudication.");
-        adjudicationRound(rps(reporterThrow,accusedThrow),throwName(reporterThrow),throwName(accusedThrow));
+Hearing Game::adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture){
+    auto& c=reportCase;
+    if(!c.active)throw RuleError("No active Report.");
+    if(c.intent==Intent::Accidental)throw CommandError("Choose admit or contest before playing point.");
+    ++c.rounds;
+    log.push_back("point round "+to_string(c.rounds)+": reporter="+reporterGesture+", accused="+accusedGesture+".");
+    if(res>0){
+        resolveReport(true);
+        return Hearing::ReporterWon;
     }
+    if(res<0)++c.accusedWins;
+    if(c.rounds>=3){
+        if(c.accusedWins){
+            resolveReport(false);
+            return Hearing::AccusedWon;
+        }
+        if(!c.deathMode)log.push_back("First three rounds tied. First non-tie wins.");
+        c.deathMode=true;
+    }
+    return Hearing::Pending;
+}
+
+Hearing Game::pointRound(Throw reporterThrow,Throw accusedThrow){
+    return adjudicationRound(rps(reporterThrow,accusedThrow),throwName(reporterThrow),throwName(accusedThrow));
+}
 
 } // namespace ot

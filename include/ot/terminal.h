@@ -94,7 +94,7 @@ public:
 
     void resolveAdministratorDqReview(string line);
 
-    void parseReportGlobal(string line);
+    Hearing parseReportGlobal(string line);
 
     void applyRestoredActionRight();
 

@@ -149,6 +149,8 @@ struct PendingViolation {
     string operation;
 };
 
+enum class Hearing { Pending, Admitted, Forfeit, ReporterWon, AccusedWon };
+
 struct ReportCase {
     bool active=false;
     string reporter;

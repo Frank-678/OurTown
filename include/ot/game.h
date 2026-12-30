@@ -151,9 +151,11 @@ public:
 
     void resolveReport(bool reporterWon);
 
-    void adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture);
+    Hearing answerReport(const string& response);
 
-    void pointRound(Throw reporterThrow,Throw accusedThrow);
+    Hearing adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture);
+
+    Hearing pointRound(Throw reporterThrow,Throw accusedThrow);
 
     string compatExpected() const;
     void compatAction(const string& actor,const string& token);
