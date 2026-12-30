@@ -42,6 +42,7 @@ function error(s){
 }
 function explain(s){
   if(/eligible opponent/.test(s))return '只有具备资格的其他阵营玩家可以抢举报。';
+  if(/not available|no active/i.test(s))return '这一步目前不能执行。';
   if(/Choose peace/.test(s))return '第三次祈祷需要当场选择效果。';
   if(/Choose admit/.test(s))return "被举报者请先选择认错或反抗。";
   if(/not alive|ineligible/.test(s))return '该玩家没有资格参与本次操作。';
@@ -133,7 +134,7 @@ function draw(){
   $('#mode').classList.toggle('formal',!config.practice);
   $('#switch').hidden=many;$('#switch').style.display=many?'none':'';
   $('#switch').innerHTML=asList?icon('map')+'小镇地图':icon('list')+'地点列表';
-  const map=$('#map');map.classList.toggle('asList',asList);
+  const map=$('#map');map.classList.toggle('asList',asList);map.classList.toggle('rain',!!state.rain);
   const coords=[[178,200],[623,200],...(state.players.length===4?[[308,420],[488,420]]:[[400,422]])].slice(0,state.players.length);
   coords.push([400,215],[635,378],[159,374]);
   const tiles=sites().map((k,i)=>{
@@ -161,6 +162,19 @@ function site(k){
   if(k==='church'){
     html+='<p class="section">跪拜后祈祷三次，第三次直接选择效果。</p>';
     if(active)html+=`<div class="chips">${btn('action','跪拜','','kneel')}${btn('action','祈祷','','pray')}</div>`;
+  }
+  if(active&&config.practice){
+    const direct=[];
+    for(const loc of nodes(k)){
+      for(const verb of ['move','jump']){
+        const result=send('try '+verb+' '+loc);
+        if(result.kind!=='ok')continue;
+        const landing=result.state.players.find(v=>v.id===state.actor).at;
+        const summary=actionsById[verb][1]+'到'+place(landing);
+        if(!direct.includes(summary))direct.push(summary);
+      }
+    }
+    html+=`<p class="section">${direct.length?'这一步可直接'+esc(direct.join('，或'))+'。':'这里没有一步可达的新落点。'}</p>`;
   }
   if(active&&p)html+=`<div class="chips section">${['open','close','lock'].map(a=>btn('action',actionsById[a][1],'',a+' '+k)).join('')}</div>`;
   if(!active)html+='<p class="section">取得行动权后，可在这里选择落点和目标。</p>';
@@ -231,7 +245,8 @@ function fields(key,pick){
   const items=(label,reg,p=a,n=0)=>{
     const pairs=available(p,reg),aimed='#'+a.aim?.id;
     const preferred=pairs.some(([k])=>k===aimed)&&key!=='other'?aimed:pairs[n]?.[0];
-    return select(key,label,pairs.length?pairs:[['','没有匹配的物品']],preferred);
+    const fallback={gun:'gun',blade:'knife',weapon:'gun',bullet:'bullet',bullet2:'bullet',other:'knife'};
+    return select(key,label,pairs.length?pairs:[[fallback[key],'无对应物品，仍按类型申报']],preferred);
   };
   switch(key){
     case 'spell':return `<div class="info">${rites[a.prayer]} · ${esc(place(a.at))}</div>
@@ -304,8 +319,12 @@ function action(value){
   function probe(step){
     const r=send('try '+step.cmd),box=$('#preview');
     box.className='info '+(['ok','retained'].includes(r.kind)?'good':'warn');
+    let violation=r.marked?'有意违规。':'无意违规。';
+    if(!r.canKeep)violation+='即使赢得点杀也不能留下这次效果。';
+    else if(r.marked)violation+='没人举报或点杀获胜就能保留效果。输或弃赛扣 2.5 血。';
+    else violation+='没人举报会回滚。被举报可认错扣 1 血，或反抗转为有意。';
     box.textContent=r.state?[
-      {violation:'这一步违规，效果暂时生效。无意必退，反抗会升级为有意。',dq:'第三次违规，会被取消资格。',retained:'保留行动权。',ok:'可行。'}[r.kind],
+      {violation,dq:'第三次违规，会被取消资格。',retained:'保留行动权。',ok:'可行。'}[r.kind],
       changes(state,r.state)].join(' '):explain(r.error);
   }
   $('#action').oninput=preview;

@@ -8,6 +8,13 @@ createTown().then(module => {
   function send(cmd, expected='ok') {
     const r=JSON.parse(call(cmd));
     assert.equal(r.kind,expected,cmd+' → '+(r.error||r.kind));
+    if(r.kind==='violation'){
+      assert.equal(typeof r.canKeep,'boolean');
+      assert.equal(typeof r.marked,'boolean');
+    }else{
+      assert.equal(r.canKeep,undefined);
+      assert.equal(r.marked,undefined);
+    }
     ++checks;
     return r.state;
   }

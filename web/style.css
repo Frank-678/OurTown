@@ -142,3 +142,6 @@ kbd{font-size:15px;border:1px solid #bbb9a8;padding:2px 6px;border-radius:5px}
 }
 @media(max-width:410px){nav button i{display:none}nav button{font-size:13px}#brand{width:34px;height:34px}h1{font-size:17px}.foot button{font-size:14px}.person .team{display:block;width:fit-content;margin:3px 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#map.rain:not(.asList)>svg{filter:saturate(.64) brightness(.91)}
+#map.rain:not(.asList)::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='89' height='64'%3E%3Cpath d='M11 8l-4 11M35 31l-3 8M72 42l-4 11M61 4l-2 5' stroke='%23fff' stroke-opacity='.6' stroke-linecap='round' stroke-width='2'/%3E%3C/svg%3E")}

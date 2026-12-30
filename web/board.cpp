@@ -135,6 +135,11 @@ string Terminal::boardInput(const string& input,bool preview){
         completeAuditedInput(audit,"board","invalid",e.what(),false);
         throw;
     }
+    if(preview&&kind=="violation"){
+        const auto& v=game.pendingViolation;
+        return "{\"kind\":\"violation\",\"marked\":"+string(v.intent==Intent::Deliberate?"true":"false")+
+               ",\"canKeep\":"+(v.canKeep&&v.effectApplied?"true":"false")+",\"state\":"+boardState(*this)+"}";
+    }
     return "{\"kind\":"+quoteJson(kind)+",\"ruling\":"+quoteJson(ruling)+",\"state\":"+boardState(*this)+"}";
 }
 } // namespace ot
