@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fffdf4">
+<title>我们的小镇 · Our Town</title>
+<!-- style.css -->
+</head>
+<body>
+<a class="skip" href="#panel">跳到当前操作</a>
+<header><div class="wrap bar">
+<h1><span id="brand"></span><span>我们的小镇<small>OUR TOWN</small></span></h1>
+<nav><button data-go="help"><i data-icon="book"></i>玩法手册</button>
+<button data-go="start" class="gold"><i data-icon="plus"></i>新对局</button></nav></div></header>
+<main class="wrap">
+<section class="mapbox box" aria-label="小镇地图">
+<div class="tools"><span id="mode"></span><button data-go="list" id="switch">地点列表</button></div>
+<div id="map"></div></section>
+<section class="box right" aria-label="裁判台">
+<div tabindex="-1" id="panel">正在准备离线棋盘。若长时间未显示，请用浏览器打开打包好的 OurTown.html。</div>
+<div class="foot"><button data-go="players"><i data-icon="users"></i>全员状态</button>
+<button data-go="undo"><i data-icon="undo"></i>撤回</button>
+<button data-go="report"><i data-icon="flag"></i>举报</button></div>
+</section>
+<section class="box history" aria-label="对局记录"><div class="row"><h2><i data-icon="history"></i>对局记录</h2><button class="text" data-go="history">查看全部 ›</button></div><div id="log"></div></section>
+</main>
+<footer class="wrap row"><span id="save"></span><span>Our Town · C++ 离线版</span></footer>
+<dialog aria-labelledby="title"><div class="row heading"><h2 id="title"></h2><button data-go="close" aria-label="关闭" class="text"><i data-icon="x"></i></button></div><div id="body"></div><div id="err" role="alert"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<!-- town.js -->
+<!-- art.js -->
+<!-- game.js -->
+</body></html>
