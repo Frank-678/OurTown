@@ -163,7 +163,7 @@ point_statement  ::= ("point" | "rps") Throw Throw
                    | "(" Throw (":" | "|") Throw ")" ;
 ```
 
-Report is global and consumes no ordinary action right. `report ... accidental`, `report ... deliberate`, `@A!@B:a`, and `@A!@B:d` are rejected because the movement syntax already fixed intent.
+Report is global and consumes no ordinary action right. Self-report is invalid. `report ... accidental`, `report ... deliberate`, `@A!@B:a`, and `@A!@B:d` are rejected because the movement syntax already fixed intent.
 
 ## 7. Canonical actions
 
@@ -180,7 +180,7 @@ door_action   ::= ("open" | "close" | "lock") PLAYER ;
 dog           ::= "dog" ;
 fly           ::= "fly" Location ;
 wake          ::= "wake" ;
-get           ::= "get" ("knife" | "gun" | "bullet") ;
+get           ::= "get" ("knife" [KnifeMode] | "gun" | "bullet") ;
 convert       ::= "convert" ItemSelector ;
 combine       ::= "combine" ItemSelector ItemSelector ;
 load          ::= "load" ItemSelector ItemSelector ;
@@ -342,6 +342,7 @@ Defaults are applied only when the current actor has `parameterDefaults=on`.
 |---|---|---|
 | `open/close/lock` | house | actor's adjacent house |
 | `get` | item kind | knife |
+| `get knife` from the third consecutive personal draw | knife mode | normal |
 | `convert` | knife | first matching knife |
 | `combine` | bullets | first two ordinary bullets |
 | `load` | gun/bullet | first compatible items |
@@ -360,7 +361,7 @@ When defaults are off, omission is a command error; explicit selectors and all a
 
 ## 12. Report and CALLBACK control flow
 
-A PendingViolation remains internally eligible for Report until the next contest winner is entered. No runtime reminder is emitted.
+A PendingViolation remains internally eligible for Report until the next contest winner is entered. No runtime reminder is emitted. Judge eligibility in the pre-action world. False reports each cost 0.5 HP independently of rollback and leave the actual case open.
 
 If a factual Report succeeds:
 
