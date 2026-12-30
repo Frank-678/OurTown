@@ -608,7 +608,34 @@ void selfTest() {
            t.currentActionActor()!=optional<string>("A")||g.doors.at("B")!=DoorState::Closed)
             throw runtime_error("false report interfered with a later valid report");
     }
-    cout<<"ALL SELF-TESTS PASSED (59 rule groups)\n";
+    // 60. The opener may be an ally. Only the owner can react.
+    {
+        Game g({{"A","r"},{"B","r"},{"C","b"}},4);
+        g.p("B").location=Game::outside("A");
+        g.openDoor("B","A");
+        if(!g.dogWindow.active)throw runtime_error("teammate failed to trigger Dog");
+        g.dog("A");
+        if(g.p("B").location!=Game::inside("A")||g.p("A").location!=Game::outside("A")||
+           g.doors.at("A")!=DoorState::Closed||!g.flyWindow.active)
+            throw runtime_error("teammate Dog did not swap and close");
+    }
+    // 61. An approach stops outside. A second attempt crosses provisionally.
+    for(auto door:{DoorState::Closed,DoorState::Locked}){
+        auto g=match();g.doors["B"]=door;g.p("A").location="arena";
+        g.ordinaryMove("A",Game::inside("B"));
+        if(g.pendingViolation.active||g.p("A").location!=Game::outside("B"))
+            throw runtime_error("approach to a shut door failed");
+        auto t=play(g,"A -> in\nC\n");
+        if(t.inspectGame().p("A").location!=Game::outside("B")||t.inspectGame().p("A").violations!=1||
+           t.currentActionActor()!=optional<string>("C"))throw runtime_error("door CALLBACK failed");
+        g.ordinaryMove("A",Game::inside("B"));
+        if(!g.pendingViolation.active||g.p("A").location!=Game::inside("B"))
+            throw runtime_error("door crossing was not provisional");
+        g.report("B","A");g.pointRound(Throw::Rock,Throw::Scissors);
+        if(g.p("A").location!=Game::outside("B")||g.p("A").hp!=3||g.doors.at("B")!=door)
+            throw runtime_error("door Report failed");
+    }
+    cout<<"ALL SELF-TESTS PASSED (61 rule groups)\n";
 
 }
 

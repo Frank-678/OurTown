@@ -46,8 +46,8 @@ void Game::openDoor(const string& name,const string& h){
         if(locked && q.location!=inside(h)) throw RuleError("A locked door cannot be opened from outside.");
         d=DoorState::Open;
         log.push_back(name+(locked?" unlocks and opens ":" opens ")+h+".door.");
-        // Dog trigger: owner inside own house, enemy outside, enemy opens.
-        if(name!=h && players.count(h) && players[h].alive && players[h].location==inside(h) && q.location==outside(h) && players[h].team!=q.team) {
+        // Dog trigger: owner inside own house, a different player opens from outside, regardless of team.
+        if(name!=h && players.count(h) && players[h].alive && players[h].location==inside(h) && q.location==outside(h)) {
             dogWindow={true,h,name,h,turn};
         }
         finishAction(q,"open");

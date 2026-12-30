@@ -16,7 +16,7 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 - Every player has a house with `inside` (height 1), `roof` (height 2), and an outside-door position.
 - The central tower has `tower.1.inside`, `tower.1.outside`, floors 2 and 3. `t1`/`tower.1` mean the inside node. `arena` and `church` are ordinary open ground locations.
 - Reachable ground-level locations may be crossed in one action when intervening house doors permit passage.
-- A closed/locked destination door intercepts an ordinary attempt to enter that house at its outside position.
+- A closed/locked destination door intercepts an ordinary attempt to enter that house at its outside position. If already at that door, walking straight through it instead provisionally enters the interior and is a violation. Report or CALLBACK then applies.
 - Ground movement reaches `tower.1.outside`; `tower.1.outside <-> tower.1.inside` is the tower entrance.
 - Only `tower.1.inside` connects upward to tower 2. Tower floors 2 and 3 remain adjacent.
 - `tower.2 -> tower.1.outside` is a one-way no-damage jump. Its reverse is illegal.
@@ -166,8 +166,8 @@ The order is normative.
 Trigger:
 
 1. The prospective initiator is the owner and is inside that own house.
-2. An enemy stands at that house's outside position.
-3. The enemy opens that door.
+2. Another player (including a teammate) stands at that house's outside position.
+3. That player opens that door.
 4. The owner wins the immediately following ordinary contest.
 5. The owner selects this reaction instead of another action.
 
