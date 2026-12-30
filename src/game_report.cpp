@@ -11,7 +11,7 @@ void Game::recordRevokedViolation(const string& name,Intent intent,const string&
 void Game::recordPositionViolation(const string& name,Intent intent,const string& operation,const string& before,const string& after,shared_ptr<WorldSnapshot> snapshot){
         if(!snapshot)snapshot=make_shared<WorldSnapshot>(worldSnapshot());
         Player& q=p(name);q.location=after;
-        pendingViolation={true,name,intent,"self_teleport",before,after,before!=after,turn,std::move(snapshot),true,operation};
+        pendingViolation={true,name,intent,"self_teleport",before,after,before!=after&&!(rainActive()&&highGround(after)),turn,std::move(snapshot),true,operation};
         log.push_back(name+" issues "+(intent==Intent::Deliberate?"cheat ":"")+operation+"; "+intentName(intent)+" self-position effect provisionally applied: "+before+" -> "+after+".");
         finalizeThirdStrikeIfNeeded();
     }
@@ -20,7 +20,10 @@ void Game::recordProvisionalViolation(const string& name,Intent intent,const str
         Player& q=p(name);
         // Classify the complete effect before independent false reports or
         // adjudication penalties. This also catches collateral damage.
-        bool allowed=true;
+        bool allowed=!(rainActive()&&highGround(q.location));
+        if(peaceActive()&&(operation=="pickup"||operation=="+*"||operation=="+&*"))allowed=false;
+        if(peaceActive())for(const auto& [house,door]:doors)
+            if(door==DoorState::Closed||door==DoorState::Locked)allowed=false;
         for(const auto& [id,old]:before.players){
             if(id==name)continue;
             const auto& now=p(id);

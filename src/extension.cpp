@@ -19,7 +19,7 @@ void ExtensionRegistry::registerExtension(shared_ptr<IActionExtension> extension
     static const set<string> reserved={
         "help","check","state","map","log","undo","language","defaults","quit","report","rep","point","rps","admit","contest","forfeit","claim","pass","win","grant",
         "move","jump","jump31","open","close","lock","dog","fly","get","convert","combine","load","drop","symbolic-drop","pickup","steal","symbolic-steal",
-        "cultivate","knife","self","suplex","pull","wake","aim","aimdoor","aimwindow","fire","throw","compat","cs","refuse","pray",
+        "cultivate","knife","self","suplex","pull","wake","aim","aimdoor","aimwindow","fire","throw","compat","cs","refuse","kneel","pray",
         // Parser aliases and intent markers are reserved too: accepting one here
         // would create an extension command that normalization can never deliver.
         "mv","go","walk","run","j31","o","c","l","ctdbd","w","take-new","toggle","switch","ap","ld",

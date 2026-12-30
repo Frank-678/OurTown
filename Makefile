@@ -5,7 +5,7 @@ DEPFLAGS := -MMD -MP
 BUILD_DIR := build/make
 
 CORE_SOURCES := src/auth.cpp src/util.cpp src/audit.cpp src/extension.cpp src/resolver.cpp \
-  src/game_combat.cpp src/game_compatibility.cpp src/game_core.cpp src/game_fire.cpp \
+  src/game_church.cpp src/game_combat.cpp src/game_compatibility.cpp src/game_core.cpp src/game_fire.cpp \
   src/game_items.cpp src/game_movement.cpp src/game_report.cpp src/game_state.cpp src/scenario.cpp
 CLI_SOURCES := src/terminal_audit.cpp src/terminal_check.cpp src/terminal_core.cpp \
   src/terminal_execute.cpp src/terminal_help.cpp src/terminal_normalize.cpp \

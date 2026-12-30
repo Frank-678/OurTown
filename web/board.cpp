@@ -16,6 +16,7 @@ string boardState(const Terminal& t){
     ostringstream out;
     out<<boolalpha<<setprecision(15);
     out<<"{\"turn\":"<<g.turn<<",\"actor\":"<<quoteJson(t.currentActionActor().value_or(""))
+       <<",\"peace\":"<<max(0,g.peaceUntil-g.turn+1)<<",\"rain\":"<<max(0,g.rainUntil-g.turn+1)
        <<",\"classic\":"<<(g.phase==Phase::Compatibility?g.compat.step:-1)
        <<",\"winner\":"<<quoteJson(g.pendingViolation.active||g.reportCase.active?"":g.winnerTeam().value_or(""))
        <<",\"players\":[";
@@ -26,7 +27,7 @@ string boardState(const Terminal& t){
         out<<"{\"id\":"<<quoteJson(id)<<",\"team\":"<<quoteJson(p.team)<<",\"hp\":"<<p.hp
            <<",\"max\":"<<p.initialHp<<",\"at\":"<<quoteJson(p.location)<<",\"s\":"<<p.stun
            <<",\"m\":"<<p.stunCap<<",\"v\":"<<p.violations<<",\"cult\":"<<p.cultivationCount
-           <<",\"knives\":"<<p.knifeRun<<",\"alive\":"<<p.alive<<",\"dq\":"<<p.disqualified<<",\"absent\":"<<p.absent
+           <<",\"prayer\":"<<p.prayer<<",\"knives\":"<<p.knifeRun<<",\"alive\":"<<p.alive<<",\"dq\":"<<p.disqualified<<",\"absent\":"<<p.absent
            <<",\"door\":"<<quoteJson(doorName(g.doors.at(id)))<<",\"window\":"<<quoteJson(windowName(g.windows.at(id)))
            <<",\"bag\":"<<itemsJson(p.inventory);
         if(p.aim)out<<",\"aim\":{\"id\":"<<p.aim->weaponId<<",\"at\":"<<quoteJson(p.aim->target)

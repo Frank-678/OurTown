@@ -29,6 +29,7 @@ set(OT_CORE_SOURCES
   src/audit.cpp
   src/extension.cpp
   src/resolver.cpp
+  src/game_church.cpp
   src/game_combat.cpp
   src/game_compatibility.cpp
   src/game_core.cpp

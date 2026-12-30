@@ -709,7 +709,56 @@ void selfTest() {
            final.p("B").hp!=(answer=="pass"?3.5:4)||final.p("C").hp!=(answer=="pass"?4:3.5))
             throw runtime_error("wrong claimant was charged");
     }
-    cout<<"ALL SELF-TESTS PASSED (70 rule groups)\n";
+    // 71. Four ordinary actions. Other players may act between the prayers.
+    {
+        auto g=match();g.p("A").location="church";g.doors["C"]=DoorState::Locked;
+        auto t=play(g,"A -> kneel\nA -> pray\nB -> get knife\nA -> pray\nA -> pray peace\n");
+        const auto& end=t.inspectGame();
+        if(end.turn!=6||end.peaceUntil-end.turn+1!=15||end.p("A").prayer||
+           end.doors.at("C")!=DoorState::Open||end.p("A").violations)
+            throw runtime_error("legal prayer progression or duration");
+    }
+    // 72. A remote declaration may change the whole town, then lose on claim.
+    {
+        auto g=match();g.p("B").team=g.p("A").team;g.doors["B"]=DoorState::Locked;
+        auto t=play(g,"A -> cheat pray peace\nrep B A\nclaim C\nforfeit\n");
+        const auto& end=t.inspectGame();
+        if(end.peaceActive()||end.doors.at("B")!=DoorState::Locked||
+           end.p("A").hp!=1.5||end.p("A").violations!=1||end.turn!=2||t.currentActionActor())
+            throw runtime_error("forfeit left a remote prayer active");
+    }
+    // 73. Rain and its position changes roll back together.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.p("C").location=Game::roof("A");
+        auto t=play(g,"A -> pray rain\nrep B A\nadmit\n");
+        const auto& end=t.inspectGame();
+        if(end.rainActive()||end.p("B").location!=Game::tower(3)||
+           end.p("C").location!=Game::roof("A")||end.p("A").hp!=3||t.currentActionActor())
+            throw runtime_error("rain rollback failed");
+    }
+    // 74. A successful defense preserves the spell, without spending RPS turns.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.p("C").location=Game::roof("A");
+        auto t=play(g,"A -> pray rain\nrep B A\ncontest\npoint r p\npoint r r\npoint s s\n");
+        auto end=t.inspectGame();
+        if(!end.rainActive()||end.p("B").location!=Game::tower(2)||end.p("B").hp!=3.5||
+           end.p("C").location!=Game::inside("A")||end.p("C").hp!=4||end.rainUntil-end.turn+1!=10||
+           end.canMove(Game::inside("B"),Game::roof("B")))throw runtime_error("rain effect or timing");
+        end.turn=end.rainUntil;
+        if(end.canMove(Game::tower(2),Game::tower(3)))throw runtime_error("rain expired early");
+        ++end.turn;
+        if(!end.canMove(Game::tower(2),Game::tower(3)))throw runtime_error("rain did not expire");
+    }
+    // 75. Peace neither repairs destroyed doors nor enables a permanent pickup.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.doors["C"]=DoorState::Destroyed;
+        auto t=play(g,"A -> cheat pray peace\nB -> pickup\nC\n");
+        const auto& end=t.inspectGame();
+        if(!end.peaceActive()||end.doors.at("C")!=DoorState::Destroyed||
+           !end.p("B").inventory.empty()||end.ground.at(Game::tower(3)).size()!=1||
+           end.p("B").violations!=1)throw runtime_error("peace pickup or destroyed door");
+    }
+    cout<<"ALL SELF-TESTS PASSED (75 rule groups)\n";
 
 }
 

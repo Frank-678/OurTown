@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), dialog=$('dialog');
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const demo={practice:true,seats:[['小麦',1,2],['阿蓝',1,2],['大橘',2,5]].map(([name,team,hp])=>({name,team,hp,agree:true,auto:true}))};
 const id=i=>String.fromCharCode(65+i), idx=k=>k.charCodeAt(0)-65;
-const key='our-town.offline.v2';
+const key='our-town.offline.v3';
 let config, state, send, list=false, log=[], steps=[], timer;
 const name=k=>config.seats[idx(k)].name;
 const who=k=>esc(name(k));
@@ -42,6 +42,7 @@ function error(s){
 }
 function explain(s){
   if(/eligible opponent/.test(s))return '只有具备资格的其他阵营玩家可以抢举报。';
+  if(/Choose peace/.test(s))return '第三次祈祷需要当场选择效果。';
   if(/Choose admit/.test(s))return "被举报者请先选择认错或反抗。";
   if(/not alive|ineligible/.test(s))return '该玩家没有资格参与本次操作。';
   if(/jump-only/.test(s))return '这一步需要选择「跳跃」。';
@@ -73,10 +74,16 @@ function save(){
     $('#save').textContent='✓ 进度已保存在本机';
   }catch{$('#save').textContent='本次进度仅在当前页面有效'}
 }
+const rites=['未跪拜','已跪拜','已祈祷一次','已祈祷两次'];
 function changes(before,after){
   const parts=[];
+  if(after.peace>before.peace)parts.push('夜不闭户，路不拾遗 · '+after.peace+' 回合');
+  if(after.rain>before.rain)parts.push('淫雨霏霏，连月不开 · '+after.rain+' 回合');
+  if(before.peace&&!after.peace)parts.push('夜不闭户结束');
+  if(before.rain&&!after.rain)parts.push('淫雨霏霏结束');
   after.players.forEach((p,i)=>{
     const q=before.players[i],n=name(p.id);
+    if(p.prayer!==q.prayer&&p.prayer)parts.push(n+rites[p.prayer]);
     if(p.at!==q.at)parts.push(n+' → '+place(p.at));
     if(p.door!==q.door)parts.push(n+'家'+doors[p.door]);
     if(p.window!==q.window)parts.push(n+'家窗户已毁');
@@ -151,6 +158,10 @@ function site(k){
     const actions=active?`<div class="chips">${['move','jump','aim'].map(a=>btn('action',actionsById[a][1],'',a+' '+l)).join('')}${pile&&actor().at===l?btn('action','捡起全部','','pickup'):''}</div>`:'';
     return `<div class="info section"><b>${esc(place(l))}</b> · ${ps}${pile?'<br>地上有 '+esc(inventory(pile)):''}${actions}</div>`;
   }).join('');
+  if(k==='church'){
+    html+='<p class="section">跪拜后祈祷三次，第三次直接选择效果。</p>';
+    if(active)html+=`<div class="chips">${btn('action','跪拜','','kneel')}${btn('action','祈祷','','pray')}</div>`;
+  }
   if(active&&p)html+=`<div class="chips section">${['open','close','lock'].map(a=>btn('action',actionsById[a][1],'',a+' '+k)).join('')}</div>`;
   if(!active)html+='<p class="section">取得行动权后，可在这里选择落点和目标。</p>';
   modal(title(k),html);
@@ -164,7 +175,7 @@ function profile(p){
 }
 function playerInfo(){
   modal('全员状态','<div class="stack">'+state.players.map(p=>`<div class="info">${profile(p)}
-    <div>${esc(inventory(p.bag))} ${aim(p)}</div><small>眩晕 ${p.s} · 耐受 ${p.m} · 修炼 ${p.cult} · 违规 ${p.v}/3<br>自家${doors[p.door]} · ${p.window==='intact'?'窗户完好':'窗户已毁'}</small></div>`).join('')+'</div>');
+    <div>${esc(inventory(p.bag))} ${aim(p)}</div><small>眩晕 ${p.s} · 耐受 ${p.m} · 修炼 ${p.cult} · ${rites[p.prayer]} · 违规 ${p.v}/3<br>自家${doors[p.door]} · ${p.window==='intact'?'窗户完好':'窗户已毁'}</small></div>`).join('')+'</div>');
 }
 
 const groups=[['move','移动和跳跃'],['door','门和锁'],['bag','物品和装备'],['combat','近身和控制'],['aim','瞄准和射击'],['star','特殊行动']];
@@ -194,6 +205,8 @@ const actionsById={
   aim:[4,'瞄准','站在屋外瞄准一个地点，不能瞄准正上方或正下方。飞刀还要求等高。','weapon at via'],
   fire:[4,'开枪','消耗一发，仍瞄准原地。射入房子要指定穿门或穿窗。','gun ammo via'],
   throw:[4,'掷飞刀','飞刀掷出后落在目标地点。','blade'],
+  kneel:[5,'跪拜','在教堂跪拜，准备接下来的三次祈祷。'],
+  pray:[5,'祈祷','前两次选择继续祈祷，第三次当场选择效果。也可以在任何位置直接申报第三次祈祷。','spell'],
   cultivate:[5,'魔杖修炼','持有魔杖，首次修炼选刀型，第三次加 1 血。','cult'],
   dog:[5,'关门打狗','房主在自家屋内，其他人从门外开门，房主紧接着赢可与开门者换位并关门。队友也可以。'],
   fly:[5,'飞行','关门打狗后紧接着再赢，可飞到任意地点。','at']
@@ -221,6 +234,10 @@ function fields(key,pick){
     return select(key,label,pairs.length?pairs:[['','没有匹配的物品']],preferred);
   };
   switch(key){
+    case 'spell':return `<div class="info">${rites[a.prayer]} · ${esc(place(a.at))}</div>
+      ${select('spell','本次祈祷',[['','继续祈祷'],['peace','夜不闭户，路不拾遗'],['rain','淫雨霏霏，连月不开']],a.prayer===3?'peace':'')}
+      <p><b>夜不闭户，路不拾遗</b>　15 回合内所有门敞开，不能关门、上锁或捡东西。</p>
+      <p><b>淫雨霏霏，连月不开</b>　10 回合内不能站在屋顶或塔顶。</p>`;
     case 'reward':return a.knives>=2?select(key,'选择奖励刀型',mode):`<div class="info">本次获得${a.knives===1?'飞刀':'普通刀'}</div>`;
     case 'cult':return a.cult?'':select(key,'首次修炼的奖励',mode);
     case 'at':return select(key,'目标地点',sites().flatMap(nodes).map(l=>[l,place(l)]),pick||'arena');
@@ -265,7 +282,7 @@ function action(value){
       }
       const s=$('#'+key);
       if(!s)continue;
-      if(!s.value&&key!=='via')return null;
+      if(!s.value&&!['via','spell'].includes(key))return null;
       if(s.value){params.push(s.value);labels.push(s.selectedOptions[0].textContent.split(' · 门')[0])}
     }
     const cmd=[$('#cheat')?.checked?'cheat':'',verb,...params].filter(Boolean).join(' ');
@@ -305,11 +322,11 @@ function actorPanel(a){
     quick=`<div class="stack info"><b>双人接龙 · 第 ${state.classic+1} / 4 句</b>谁赢谁接，接完第四句淘汰对方。${btn('classic',classic[state.classic][1],'gold')}${btn('refuse','拒绝接龙，保留这一步')}</div>`;
   }else if(config.practice){
     const nearby=a.at.split(':')[0];
-    const samples=a.s?['wake']:['open '+nearby,'out','in','up','down','pickup','takeKnife','gun'];
+    const samples=a.s?['wake']:[...(a.at==='church'?[a.prayer?'pray':'kneel']:[]),'open '+nearby,'out','in','up','down','pickup','takeKnife','gun'];
     const quickKeys=samples.filter(s=>{
       const k=s.split(' ')[0];
       if(k==='open'&&!get(nearby))return false;
-      return send('try '+(actionsById[k][4]||s)).kind==='ok';
+      return send('try '+(k==='pray'&&a.prayer===3?'pray peace':actionsById[k][4]||s)).kind==='ok';
     }).slice(0,3);
     quick=`<div class="chips">${quickKeys.map(s=>btn('action',actionsById[s.split(' ')[0]][1],'gold',s)).join('')}</div>`;
   }
@@ -321,6 +338,11 @@ function render(focus=false){
   const {rps,players:ps,turn,winner}=state;
   const teams=new Set(ps.map(p=>p.team));
   let content=`<div class="row"><span class="tag">第 ${turn} 把</span><small>${ps.length} 人 · ${teams.size} 个阵营</small></div>`;
+  const spells=[
+    state.peace&&'夜不闭户，路不拾遗 · 剩 '+state.peace+' 回合',
+    state.rain&&'淫雨霏霏，连月不开 · 剩 '+state.rain+' 回合'
+  ].filter(Boolean);
+  if(spells.length)content+=`<div class="info section"><b>${spells.join('<br>')}</b></div>`;
   if(log.at(-1)?.ruling)content+=`<div class="note" role="status">${esc(log.at(-1).ruling)}</div>`;
   if(winner){
     content+=`<h2>${team(winner)}获胜！</h2><p>${ps.filter(p=>p.team===winner).map(p=>who(p.id)).join('、')} 赢得了这场对局。</p>
@@ -415,6 +437,7 @@ function help(){
     ['看地图和走路','字母标记表示玩家，星星代表地上的物品。屋内可以上屋顶，从屋顶跳到自家门外。去中心塔要先到塔外，再进一层，逐层向上。塔顶能跳到任意屋顶。'],
     ['门和窗','远处向关门的房子走会停在门外。在门外直接进屋属于违规穿门。上锁的门只能从屋内打开。门毁后人可以通行，窗毁后仍不能翻窗。'],
     ['取刀与魔杖','连续取刀，第一把普通、第二把飞刀，往后每次自选。别人行动不断连，自己改做别的动作就重置。塔顶有魔杖，持有时首次修炼自选刀，第三次修炼加 1 血。'],
+    ['教堂与祈祷','到教堂后先跪拜，再祈祷三次，第三次当场选择效果。夜不闭户，路不拾遗让所有门打开，不能关门、上锁或捡东西，暂定 15 回合。淫雨霏霏，连月不开禁止站在屋顶和塔顶，暂定 10 回合。动作列表里也能直接申报第三次祈祷，按违规规则裁决。'],
     ['背摔、拉下与眩晕','空手背摔使同位置的其他人眩晕 2 点。拉下正上方一层的玩家使他眩晕 1 点。眩晕时赢一次只能清醒 1 点。眩晕达到耐受值时封顶并使耐受值减 1，减至零后免疫新增眩晕。'],
     ['瞄准与开火','远程武器不能在民房内使用。先取枪、取弹、装弹，再瞄准地点并开枪。射后仍瞄准原地，别人走开就会打空。给同一把枪上膛保留瞄准，换枪上膛或改做其他事会取消。'],
     ['伤害和穿透','普通刀打同地点的其他人。飞刀要等高瞄准，掷出后落地。枪走门线依次打门外、门、屋内，走窗线依次打窗、屋内。普通弹只打第一个有实体的层，穿甲弹贯穿所有层，每层命中的人各扣 1 血，队友也会受伤。'],

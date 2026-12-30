@@ -17,6 +17,13 @@ public:
     CompatState compat;
     DogWindow dogWindow;
     FlyWindow flyWindow;
+    int peaceUntil=0,rainUntil=0;
+    bool peaceActive() const{return turn<=peaceUntil;}
+    bool rainActive() const{return turn<=rainUntil;}
+    bool highGround(const string& at) const;
+    void kneel(const string& name);
+    void pray(const string& name,const string& effect);
+    void applyPrayer(Player& q,const string& effect);
     PendingViolation pendingViolation;
     PendingDqReview pendingDqReview;
     ReportCase reportCase;

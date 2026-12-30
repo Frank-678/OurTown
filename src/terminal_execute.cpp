@@ -52,6 +52,14 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
             if(c=="steal"||c=="symbolic-steal"){
                 string target,sel;if(c=="steal"){if(parts.size()<2)return false;target=resolvePlayer(parts[1]);sel=parts.size()==3?parts[2]:"";}else{if(parts.size()!=2)return false;string z=parts[1];auto slash=z.find('/');if(slash==string::npos)return false;target=resolvePlayer(z.substr(2,slash-2));sel=z.substr(slash+1);}Player& victim=game.p(target);if(victim.inventory.empty())return false;int id=sel.empty()?victim.inventory.front().id:resolveItem(target,sel);begin("steal");Item x=game.item(victim,id);game.eraseItem(victim,id);q.inventory.push_back(x);game.log.push_back(actor+" provisionally forces steal of "+x.label()+" from "+target+".");finish("steal");return true;
             }
+            if(c=="kneel"){
+                begin("kneel");q.prayer=1;finish("kneel");return true;
+            }
+            if(c=="pray"){
+                begin("pray");
+                game.applyPrayer(q,parts.size()>1?lower(parts[1]):"");
+                return true;
+            }
             if(c=="cultivate"){
                 optional<KnifeMode> reward;if(parts.size()==2)reward=parseKnifeMode(parts[1]);else if(q.cultivationCount==0)reward=KnifeMode::Normal;begin("cultivate");int next=++q.cultivationCount;
                 if(next==1){Item k=game.makeItem(ItemKind::Knife);k.knifeMode=reward.value_or(KnifeMode::Normal);q.inventory.push_back(k);}if(next==3)q.hp+=1;
@@ -258,7 +266,16 @@ bool Terminal::executeAction(const string& actor,string line){
                 retainRight=result.status==ExtensionStatus::AppliedRetainActionRight;
                 if(!result.message.empty())game.log.push_back("extension["+c+"]: "+result.message);
             }
-            else if(c=="pray")throw CommandError("pray is not defined by the active Core profile; church is an ordinary location.");
+            else if(c=="kneel"){
+                if(parts.size()!=1)throw CommandError("Usage: kneel");
+                game.kneel(actor);
+            }
+            else if(c=="pray"){
+                string spell=parts.size()>1?lower(parts[1]):"";
+                if(parts.size()>2||(!spell.empty()&&spell!="peace"&&spell!="rain"))
+                    throw CommandError("Usage: pray [peace|rain]");
+                game.pray(actor,spell);
+            }
             else throw CommandError("Unknown action: "+parts[0]+". Use 'help'.");
 
             bool newViolation=game.pendingViolation.active&&!before.pendingViolation.active;

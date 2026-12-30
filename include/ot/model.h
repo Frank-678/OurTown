@@ -87,6 +87,7 @@ struct Player {
     vector<Item> inventory;
     optional<Aim> aim;
     int cultivationCount=0;
+    int prayer=0; // 1 after kneeling, 2/3 after first/second prayer
     bool alive=true;
     bool disqualified=false;
     bool absent=false;
@@ -133,6 +134,7 @@ struct WorldSnapshot {
     CompatState compat;
     DogWindow dogWindow;
     FlyWindow flyWindow;
+    int peaceUntil=0,rainUntil=0;
 };
 
 struct PendingViolation {

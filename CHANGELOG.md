@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. Release tags us
 
 ### Added
 
+- Added the church prayer sequence, two timed effects, an explicit decision to admit or contest a reported mistake, and an opportunity for opponents to take over teammate reports. Every confirmed violation now spends the action.
+
 - Added a self-contained Chinese tabletop UI with an interactive map, location list, grouped actions, OTL input, practice previews and formal play. It shares the C++ referee via WebAssembly.
 - Added native and browser regression tests for rollback, provisional death, reporting, consecutive acquisitions, aiming and hidden reactions.
 

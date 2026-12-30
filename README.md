@@ -226,6 +226,10 @@ shooter -> B.window -> B.in people
 - Direct `aimdoor`/`aimwindow` shooting is rejected.
 - `aim B.out` targets only outside and never infers a continuation into the house.
 
+## Church
+
+Play `kneel` at church, then `pray`, `pray`, and either `pray peace` or `pray rain`. Each is a separate action. The final choice is part of the third prayer. A direct out-of-sequence declaration such as `cheat pray rain` enters the normal provisional transaction. See [the tabletop guide](docs/PLAY_ZH.md) for durations and examples.
+
 ## Report
 
 ```text
@@ -337,6 +341,6 @@ See `LANGUAGE.md` for the normative type system, grammar, normalization, default
 
 ## Explicitly inactive in Core v2.6
 
-- Church prayer/random-effect table (`church` remains an ordinary location)
+- Random prayer effects beyond the two defined choices
 - Identity/role victory
 - load/defend/fire Report protocol

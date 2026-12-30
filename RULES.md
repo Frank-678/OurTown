@@ -1,6 +1,6 @@
 # Our Town — Core Rules v2.6
 
-This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
+This is the executable Core profile. Church prayers have two selectable effects. Identity victory and load/defend/fire Report are outside this version.
 
 ## 1. Players, agreement, and language options
 
@@ -162,6 +162,14 @@ The order is normative.
 - First cultivation creates one special knife; the creation choice is normal or flying.
 - Third cultivation gives `+1 HP` and may exceed initial HP.
 
+### Church
+
+At church the four actions are `kneel`, `pray`, `pray`, then `pray peace` or `pray rain`. The last choice is immediate. Provisional declarations use the same effects, even outside church. Both timers and all affected positions, doors and prayer progress are included in the pre-action snapshot.
+
+- Peace opens every surviving door, including locks. Closing, locking and ground pickup are blocked for the next 15 ordinary actions.
+- Rain bars roofs and tower 3 for the next 10 ordinary actions. Occupants descend one level safely.
+- The current implementation uses personal consecutive actions, independent turn deadlines, refresh on repeat and no automatic relocking. These durations are provisional. Report input and Point rounds never advance a timer.
+
 ## 12. Close-the-Door-and-Beat-the-Dog
 
 Trigger:
@@ -254,4 +262,4 @@ Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, de
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.6.
+- No random prayer table, identity/role victory or load/defend/fire Report.

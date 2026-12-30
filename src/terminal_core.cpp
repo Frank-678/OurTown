@@ -16,7 +16,7 @@ bool Terminal::isViolationVerb(const string& c){
         static const set<string> verbs={
             "move","open","close","lock",
             "get","convert","combine","load","drop","symbolic-drop","pickup","steal","symbolic-steal",
-            "cultivate","knife","self","suplex","pull","wake",
+            "kneel","pray","cultivate","knife","self","suplex","pull","wake",
             "aim","aimdoor","aimwindow","fire","throw"
         };
         return verbs.count(lower(c));

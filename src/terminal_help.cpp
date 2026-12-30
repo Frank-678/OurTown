@@ -73,6 +73,7 @@ Aim and fire
   Normal stops at the nearest nonempty entity layer; AP hits every layer.
 
 Cultivation / violation / Report
+  kneel | pray | pray | pray peace (or pray rain)   four separate church actions
   cultivate normal|flying          (choice required on first cultivation)
   cheat <actor-action>              deliberate prefix for state-changing actor actions
   cheat move B.roof | teleport B.roof | ~~>B.roof | ~>B.roof
@@ -131,8 +132,8 @@ Free shell statements
   query me|state|map|log [N] | state | me | map | log [20] | history [20] | admin review | undo | language | symbols | defaults | help | quit
   'defaults' shows each player's immutable pre-match parameter-default setting.
 
-Inactive by explicit design in this profile: Church prayer table, identity victory,
-and load/defend/fire Report. Church remains an ordinary map location.
+Inactive by explicit design in this profile: identity victory,
+and load/defend/fire Report.
 ==================================
 )HELP";
         if(extensions&&!extensions->ordered().empty()){
@@ -143,7 +144,7 @@ and load/defend/fire Report. Church remains an ordinary map location.
 
 void Terminal::printLanguage() const{
         cout<<"language OTL version "<<OT_LANGUAGE_VERSION_STRING<<"; profile core; report point; victory team-elimination; "
-              "church ordinary-location; identity off; ldf-report off;\n";
+              "church peace-rain; identity off; ldf-report off;\n";
         cout<<"pipeline: Unicode punctuation -> tokens -> aliases/object-order -> player-scoped defaults -> canonical action -> rule transaction.\n";
         if(actionActor)cout<<"active default context: "<<*actionActor<<"="<<(game.p(*actionActor).language.parameterDefaults?"on":"off")<<".\n";
         else cout<<"active default context: none while waiting for the next-contest winner; use 'defaults' for the per-player table.\n";

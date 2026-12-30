@@ -4,6 +4,7 @@
 #include "src/audit.cpp"
 #include "src/extension.cpp"
 #include "src/resolver.cpp"
+#include "src/game_church.cpp"
 #include "src/game_combat.cpp"
 #include "src/game_compatibility.cpp"
 #include "src/game_core.cpp"

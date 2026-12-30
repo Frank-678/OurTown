@@ -34,12 +34,13 @@ Game::Game(const vector<tuple<string,string,double>>& roster):Game(seededRoster(
 Game::Game(const vector<pair<string,string>>& roster,double hp):Game(uniformRoster(roster,hp)){}
 
 WorldSnapshot Game::worldSnapshot() const{
-        return {doors,windows,players,ground,nextItemId,phase,compat,dogWindow,flyWindow};
+        return {doors,windows,players,ground,nextItemId,phase,compat,dogWindow,flyWindow,peaceUntil,rainUntil};
     }
 
 void Game::restoreWorld(const WorldSnapshot& s){
         doors=s.doors;windows=s.windows;players=s.players;ground=s.ground;
         nextItemId=s.nextItemId;phase=s.phase;compat=s.compat;dogWindow=s.dogWindow;flyWindow=s.flyWindow;
+        peaceUntil=s.peaceUntil;rainUntil=s.rainUntil;
     }
 
 string Game::inside(const string& h){return h+":inside";}
@@ -116,6 +117,7 @@ void Game::finishAction(Player& q, const string& action){
     // Dog itself creates the next Fly opportunity. All other spent actions
     // end the current owner's opportunity, regardless of the input syntax.
     if(action!="dog")expireReactions(q.name);
+    if(action!="pray"&&action!="kneel")q.prayer=0;
     q.knifeRun=action=="get_knife"?min(2,q.knifeRun+1):0;
     q.lastOwnAction=action;
     checkDeath(q);

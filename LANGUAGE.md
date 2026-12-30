@@ -7,7 +7,7 @@ language OTL version 1.6;
 profile core;
 report point;
 victory team-elimination;
-church ordinary-location;
+church peace-rain;
 identity off;
 ldf-report off;
 ```
@@ -172,7 +172,7 @@ Report is global and consumes no ordinary action right. Self-report is invalid. 
 ```ebnf
 action ::= move | marked_move | jump | door_action | dog | fly | wake
          | get | convert | combine | load | drop | pickup | steal
-         | cultivate | knife | self | suplex | pull
+         | kneel | pray | cultivate | knife | self | suplex | pull
          | aim | fire | throw_knife | compat | refuse ;
 
 move          ::= "move" MovementTarget ;
@@ -189,6 +189,8 @@ load          ::= "load" ItemSelector ItemSelector ;
 drop          ::= "drop" ("all" | ItemSelector+) ;
 pickup        ::= "pickup" ;
 steal         ::= "steal" PLAYER ItemSelector ;
+kneel         ::= "kneel" ;
+pray          ::= "pray" ["peace" | "rain"] ;
 cultivate     ::= "cultivate" [KnifeMode] ;
 knife         ::= "knife" ItemSelector ;
 self          ::= "self" ItemSelector ;
@@ -442,4 +444,4 @@ The v1 interface is a statically registered C++ API. Content definitions, scenar
 
 ## 17. Profile boundary
 
-OTL/Core 1.6 intentionally excludes Church prayer/random effects, identity victory, and the alternate load/defend/fire Report protocol. `church` remains an ordinary location; victory uses fixed-team elimination; Report uses Point/RPS.
+The church supports two named effects. No random prayer table, identity victory or alternate load/defend/fire Report protocol is active.

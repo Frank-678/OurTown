@@ -12,7 +12,7 @@ bool Game::groundAccessible(const Location& a,const Location& b) const{
     }
 
 bool Game::canMove(const string& a,const string& b) const{
-        if(a==b) return false;
+        if(a==b||(rainActive()&&highGround(b))) return false;
         const auto& s=loc(a);
         const auto& d=loc(b);
         if(groundAccessible(s,d))return true;
@@ -26,7 +26,7 @@ bool Game::canMove(const string& a,const string& b) const{
     }
 
 bool Game::canJump(const string& a,const string& b) const{
-        if(a==b)return false;
+        if(a==b||(rainActive()&&highGround(b)))return false;
         const auto& s=loc(a);const auto& d=loc(b);
         if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerOutside)return true;
         if(s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseOutside&&s.house==d.house)return true;
@@ -53,9 +53,9 @@ void Game::openDoor(const string& name,const string& h){
         finishAction(q,"open");
     }
 
-void Game::closeDoor(const string& name,const string& h){Player& q=beginAction(name,"close");requireNearDoor(q,h);if(doors[h]!=DoorState::Open)throw RuleError("Only an open door can be closed.");doors[h]=DoorState::Closed;log.push_back(name+" closes "+h+".door.");finishAction(q,"close");}
+void Game::closeDoor(const string& name,const string& h){Player& q=beginAction(name,"close");if(peaceActive())throw RuleError("Peace keeps all doors open.");requireNearDoor(q,h);if(doors[h]!=DoorState::Open)throw RuleError("Only an open door can be closed.");doors[h]=DoorState::Closed;log.push_back(name+" closes "+h+".door.");finishAction(q,"close");}
 
-void Game::lockDoor(const string& name,const string& h){Player& q=beginAction(name,"lock");requireNearDoor(q,h);if(doors[h]!=DoorState::Closed)throw RuleError("Only a closed door can be locked.");doors[h]=DoorState::Locked;log.push_back(name+" locks "+h+".door.");finishAction(q,"lock");}
+void Game::lockDoor(const string& name,const string& h){Player& q=beginAction(name,"lock");if(peaceActive())throw RuleError("Peace keeps all doors open.");requireNearDoor(q,h);if(doors[h]!=DoorState::Closed)throw RuleError("Only a closed door can be locked.");doors[h]=DoorState::Locked;log.push_back(name+" locks "+h+".door.");finishAction(q,"lock");}
 
 // A walk can be legal even when the requested interior is not reachable.
 optional<string> Game::walkDestination(const string& src,const string& dst) const{
