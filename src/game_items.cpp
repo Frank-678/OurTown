@@ -1,7 +1,16 @@
 #include "ot/game.h"
 namespace ot {
 
-Item& Game::getKnife(const string& name){Player& q=beginAction(name,"get_knife");Item x=makeItem(ItemKind::Knife);if(q.lastOwnAction=="get_knife")x.knifeMode=KnifeMode::Flying;q.inventory.push_back(x);log.push_back(name+" acquires "+q.inventory.back().label()+".");finishAction(q,"get_knife");return q.inventory.back();}
+Item& Game::getKnife(const string& name,optional<KnifeMode> choice){
+    if(choice&&p(name).knifeRun<2)throw CommandError("Choose a knife type only from the third consecutive acquisition.");
+    Player& q=beginAction(name,"get_knife");
+    Item x=makeItem(ItemKind::Knife);
+    x.knifeMode=q.nextKnife(choice);
+    q.inventory.push_back(x);
+    log.push_back(name+" acquires "+q.inventory.back().label()+".");
+    finishAction(q,"get_knife");
+    return q.inventory.back();
+}
 
 Item& Game::getGun(const string& name){Player& q=beginAction(name,"get_gun");q.inventory.push_back(makeItem(ItemKind::Gun));log.push_back(name+" acquires "+q.inventory.back().label()+".");finishAction(q,"get_gun");return q.inventory.back();}
 

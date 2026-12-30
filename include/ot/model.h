@@ -94,6 +94,12 @@ struct Player {
     bool termsAdminOverride=false;
     LanguageOptions language;
     string lastOwnAction;
+    int knifeRun=0; // 0: ordinary, 1: forced flying, 2: player's choice (saturated)
+    KnifeMode nextKnife(optional<KnifeMode> choice={}) const {
+        if(knifeRun==0)return KnifeMode::Normal;
+        if(knifeRun==1)return KnifeMode::Flying;
+        return choice.value_or(KnifeMode::Normal);
+    }
 
     bool raw() const { return inventory.empty(); }
 };

@@ -106,6 +106,7 @@ void Game::report(const string& reporter,const string& accused){
         if(reportCase.active) throw RuleError("A Report adjudication is already active.");
         if(!eligibleBeforeCorrection(reporter))throw RuleError("Reporter is ineligible.");
         if(!players.count(accused)) throw RuleError("Unknown accused player.");
+        if(reporter==accused)throw CommandError("Self-report is not allowed.");
         if(!pendingViolation.active||pendingViolation.accused!=accused){falseReport(reporter,accused);return;}
         Intent in=pendingViolation.intent;
         reportCase={true,reporter,accused,in,pendingViolation,0,0,0,false};

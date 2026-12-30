@@ -118,7 +118,8 @@ The order is normative.
 - A normally acquired knife starts normal.
 - Normal knife attacks the actor's position for `1 HP` to every other player there.
 - Normal <-> flying conversion costs one action.
-- If a player spends two consecutive own action opportunities acquiring knives, the second is forced flying. Opponent opportunities do not break the chain; another action by that player does.
+- Consecutive acquisitions by the same player yield an ordinary knife first, then a mandatory flying knife. From the third acquisition onward the player chooses each time with `get knife normal` or `get knife flying`. With parameter defaults on, omitted choices default to normal. The first two use `get knife` without a choice.
+- Another player's turn does not interrupt this run. A different completed action by the player resets it. Count personal actions, not knives in inventory. Snapshots restore this progress. OTMAP accepts `knife-run=0|1|2` (2 means at least two).
 - A fired flying knife lands at the attacked position.
 - Self-attack requires a normal knife, deals exactly `1 HP` only to the actor, and does not attack the position.
 
@@ -194,6 +195,7 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 
 ## 14. Report
 
+- Self-report is an invalid input. It costs no HP, consumes no right and does not close an existing case.
 - Report is a global immediate reaction and consumes no ordinary action right.
 - Eligibility lasts internally until the next contest winner is submitted, but the runtime provides no reminder.
 - False Report costs the reporter `0.5 HP` and adds no violation. Reporting an innocent third party does not close the actual case. This independent penalty survives both Report and CALLBACK rollback.

@@ -26,7 +26,7 @@ string boardState(const Terminal& t){
         out<<"{\"id\":"<<quoteJson(id)<<",\"team\":"<<quoteJson(p.team)<<",\"hp\":"<<p.hp
            <<",\"max\":"<<p.initialHp<<",\"at\":"<<quoteJson(p.location)<<",\"s\":"<<p.stun
            <<",\"m\":"<<p.stunCap<<",\"v\":"<<p.violations<<",\"cult\":"<<p.cultivationCount
-           <<",\"alive\":"<<p.alive<<",\"dq\":"<<p.disqualified<<",\"absent\":"<<p.absent
+           <<",\"knives\":"<<p.knifeRun<<",\"alive\":"<<p.alive<<",\"dq\":"<<p.disqualified<<",\"absent\":"<<p.absent
            <<",\"door\":"<<quoteJson(doorName(g.doors.at(id)))<<",\"window\":"<<quoteJson(windowName(g.windows.at(id)))
            <<",\"bag\":"<<itemsJson(p.inventory);
         if(p.aim)out<<",\"aim\":{\"id\":"<<p.aim->weaponId<<",\"at\":"<<quoteJson(p.aim->target)

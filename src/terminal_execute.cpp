@@ -22,11 +22,11 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
             }
             if(c=="wake"){
                 if(q.stun<=0)return false;
-                q.stun--;q.lastOwnAction="wake";game.log.push_back(actor+" provisionally forces wake -> S="+to_string(q.stun)+".");return true;
+                q.stun--;q.knifeRun=0;q.lastOwnAction="wake";game.log.push_back(actor+" provisionally forces wake -> S="+to_string(q.stun)+".");return true;
             }
             if(c=="get"){
                 string x=parts.size()>1?lower(parts[1]):"knife";begin("get");Item item;
-                if(x=="knife"||x=="k"){item=game.makeItem(ItemKind::Knife);if(q.lastOwnAction=="get_knife")item.knifeMode=KnifeMode::Flying;q.inventory.push_back(item);finish("get_knife");}
+                if(x=="knife"||x=="k"){item=game.makeItem(ItemKind::Knife);item.knifeMode=q.nextKnife(parts.size()==3?optional<KnifeMode>(parseKnifeMode(parts[2])):nullopt);q.inventory.push_back(item);finish("get_knife");}
                 else if(x=="gun"||x=="g"){q.inventory.push_back(game.makeItem(ItemKind::Gun));finish("get_gun");}
                 else if(x=="bullet"||x=="ammo"||x=="b"){q.inventory.push_back(game.makeItem(ItemKind::Bullet));finish("get_bullet");}
                 else return false;
@@ -146,8 +146,18 @@ bool Terminal::executeAction(const string& actor,string line){
             else if(c=="wake")game.wake(actor);
             else if(c=="get"){
                 if(parts.size()==1)requireParameterDefaults(actor,"the item kind");
-                string x=parts.size()>1?lower(parts[1]):"knife";if(parts.size()>2)throw CommandError("Usage: get [knife|gun|bullet]");if(!x.empty()&&x[0]=='#')x=x.substr(1);
-                if(x=="knife"||x=="k")game.getKnife(actor);else if(x=="gun"||x=="g")game.getGun(actor);else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);else throw CommandError("get supports knife, gun, bullet.");
+                string x=parts.size()>1?lower(parts[1]):"knife";
+                if(!x.empty()&&x[0]=='#')x=x.substr(1);
+                const bool knife=x=="knife"||x=="k";
+                if(parts.size()>(knife?3u:2u))throw CommandError("Usage: get knife [normal|flying] | get gun | get bullet");
+                if(knife){
+                    optional<KnifeMode> choice;
+                    if(parts.size()==3)choice=parseKnifeMode(parts[2]);
+                    else if(game.p(actor).knifeRun>=2)requireParameterDefaults(actor,"normal or flying for the reward knife");
+                    game.getKnife(actor,choice);
+                }else if(x=="gun"||x=="g")game.getGun(actor);
+                else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);
+                else throw CommandError("get supports knife, gun, bullet.");
             }
             else if(c=="convert"){if(parts.size()>2)throw CommandError("Usage: convert [knife]");if(parts.size()==1)requireParameterDefaults(actor,"the knife selector");string selector=parts.size()==2?parts[1]:"knife";game.convertKnife(actor,resolveItem(actor,selector,ItemKind::Knife));}
             else if(c=="combine"){

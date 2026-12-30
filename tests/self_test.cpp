@@ -635,7 +635,33 @@ void selfTest() {
         if(g.p("A").location!=Game::outside("B")||g.p("A").hp!=3||g.doors.at("B")!=door)
             throw runtime_error("door Report failed");
     }
-    cout<<"ALL SELF-TESTS PASSED (61 rule groups)\n";
+    // 62. Choice after two consecutive personal acquisitions, not bag size.
+    {
+        auto t=play(match(),"A -> get knife\nB -> get gun\nA -> get knife\nA -> get knife normal\nA -> get knife flying\nA -> open A\nA -> get knife\n");
+        const auto& p=t.inspectGame().p("A");
+        if(p.inventory.size()!=5||p.knifeRun!=1)throw runtime_error("knife run length");
+        for(int i=0;i<5;i++)if(p.inventory[i].knifeMode!=(i%2?KnifeMode::Flying:KnifeMode::Normal))
+            throw runtime_error("knife run choice or reset");
+    }
+    // 63. A rejected declaration and a rolled-back turn both preserve the reward.
+    {
+        auto t=play(match(),"A -> get knife\nA -> get knife\nA -> open B\nA -> get knife flying\n");
+        const auto& p=t.inspectGame().p("A");
+        if(p.inventory.size()!=3||p.inventory.back().knifeMode!=KnifeMode::Flying||p.violations!=1)
+            throw runtime_error("knife reward lost across rollback");
+        auto strict=match();strict.p("A").language.parameterDefaults=false;
+        auto u=play(strict,"A -> get knife\nA -> get knife\nA -> get knife\nget knife normal\n");
+        if(u.inspectGame().p("A").inventory.size()!=3||u.inspectGame().turn!=4)
+            throw runtime_error("explicit reward choice consumed a second right");
+    }
+    // 64. Self-report neither costs HP nor seals a valid third-party case.
+    {
+        auto t=play(match(),"A -> open B\nrep A A\nrep B A\npoint r s\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=3||g.p("A").violations!=1||g.reportCase.active||g.p("B").hp!=4||
+           t.currentActionActor()!=optional<string>("A"))throw runtime_error("self-report changed adjudication");
+    }
+    cout<<"ALL SELF-TESTS PASSED (64 rule groups)\n";
 
 }
 

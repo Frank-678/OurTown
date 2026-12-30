@@ -46,7 +46,7 @@ Movement and structures
   dog | ctdbd | !!door
 
 Items
-  get knife | get gun | get bullet | +knife | +gun | +bullet
+  get knife [normal|flying from the third consecutive knife] | get gun | get bullet | +knife | +gun | +bullet
   convert #12 | ~#12 | ~knife
   combine bullet bullet
   load gun bullet

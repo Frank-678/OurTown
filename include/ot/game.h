@@ -97,7 +97,7 @@ public:
     void jump31(const string& name);
     void wake(const string& name);
 
-    Item& getKnife(const string& name);
+    Item& getKnife(const string& name,optional<KnifeMode> choice={});
     Item& getGun(const string& name);
     Item& getBullet(const string& name);
 

@@ -116,6 +116,7 @@ void Game::finishAction(Player& q, const string& action){
     // Dog itself creates the next Fly opportunity. All other spent actions
     // end the current owner's opportunity, regardless of the input syntax.
     if(action!="dog")expireReactions(q.name);
+    q.knifeRun=action=="get_knife"?min(2,q.knifeRun+1):0;
     q.lastOwnAction=action;
     checkDeath(q);
 }
