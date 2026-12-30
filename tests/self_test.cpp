@@ -588,7 +588,27 @@ void selfTest() {
         g.aim("A",gun,"church");g.steal("B","A",gun);
         if(g.p("A").aim)throw runtime_error("Aim survived loss of weapon");
     }
-    cout<<"ALL SELF-TESTS PASSED (57 rule groups)\n";
+    // 58. Load only preserves the sight line of the exact gun being loaded.
+    {
+        auto g=match();g.p("A").location="arena";
+        const int gun=g.getGun("A").id, other=g.getGun("A").id;
+        const int first=g.getBullet("A").id, second=g.getBullet("A").id;
+        g.aim("A",gun,"church");
+        g.loadGun("A",gun,first);
+        if(!g.p("A").aim||g.p("A").aim->weaponId!=gun)
+            throw runtime_error("loading the aimed gun cancelled Aim");
+        g.loadGun("A",other,second);
+        if(g.p("A").aim)throw runtime_error("Aim survived loading another gun");
+    }
+    // 59. B's mistake must not protect A from C's timely report.
+    {
+        auto t=play(match(),"A -> open B\nrep B C\nrep C A\npoint r s\n");
+        const auto& g=t.inspectGame();
+        if(g.p("B").hp!=3.5||g.p("A").hp!=3||g.p("A").violations!=1||
+           t.currentActionActor()!=optional<string>("A")||g.doors.at("B")!=DoorState::Closed)
+            throw runtime_error("false report interfered with a later valid report");
+    }
+    cout<<"ALL SELF-TESTS PASSED (59 rule groups)\n";
 
 }
 

@@ -61,7 +61,7 @@ string dispatch(const string& line){
     Silence capture;
     if(line.rfind("new ",0)==0){
         auto fields=split_ws(line);
-        if(fields.size()!=3)throw CommandError("Expected roster and consent flags.");
+        if(fields.size()!=3||line.size()>512)throw CommandError("Expected roster and consent flags.");
         auto seeds=parseRoster(fields[1],4);
         if(fields[2].size()!=seeds.size()||seeds.size()>12)throw CommandError("Invalid roster.");
         for(size_t i=0;i<seeds.size();++i){
@@ -69,6 +69,7 @@ string dispatch(const string& line){
                fields[2].find_first_not_of("01")!=string::npos)throw CommandError("Invalid player or consent.");
             seeds[i].termsAccepted=fields[2][i]=='1';
         }
+        if(fields[2].find('1')==string::npos)throw CommandError("No player present.");
         match=make_unique<Terminal>(Game(seeds));
     }else if(!match)throw CommandError("Create a match first.");
     else if(line.rfind("try ",0)==0){
@@ -116,6 +117,9 @@ string Terminal::boardInput(const string& input,bool preview){
             else if(game.automaticThirdStrikeResolved)kind="dq";
             else if(!spent)kind="retained";
         }
+        // The UI undoes actions by replay. Avoid retaining a quadratic chain
+        // of log-bearing CLI snapshots as well.
+        undoStack.clear();
         completeAuditedInput(audit,"board",kind,"",spent);
     }catch(const exception& e){
         completeAuditedInput(audit,"board","invalid",e.what(),false);

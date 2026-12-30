@@ -100,6 +100,13 @@ if(OT_BUILD_TESTS)
   endif()
 endif()
 
+option(OT_BUILD_BOARD "Build the local tabletop referee" ON)
+if(OT_BUILD_BOARD)
+  add_executable(our_town_board web/board.cpp)
+  target_link_libraries(our_town_board PRIVATE OurTown::Cli)
+  ot_target_defaults(our_town_board)
+endif()
+
 if(OT_BUILD_EXAMPLES)
   add_executable(our_town_bless_example examples/bless_extension.cpp)
   target_link_libraries(our_town_bless_example PRIVATE OurTown::Cli)

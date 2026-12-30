@@ -80,7 +80,7 @@ Every deterministic illegal effect is provisionally applied and remains Report-e
 - Flying knife: equal height and different vertical projection.
 - Gun: different vertical projection; height may differ.
 - Aim persists through opponent actions and environmental changes.
-- The aimer's own unrelated action cancels Aim. Aim -> Load -> Fire is compatible.
+- The aimer's own unrelated action cancels Aim. Loading preserves Aim only for the exact gun being aimed. Loading a different gun or loading while aiming a flying knife cancels Aim. Firing a gun keeps Aim on the original location, even if its occupants leave. An aimed weapon that changes hands loses Aim.
 - Empty-position Aim/fire is legal.
 
 Flying-knife house entry follows currently open/destroyed structures. Gunfire against a house interior must declare `via door` or `via window` no later than Fire.
@@ -196,7 +196,8 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 
 - Report is a global immediate reaction and consumes no ordinary action right.
 - Eligibility lasts internally until the next contest winner is submitted, but the runtime provides no reminder.
-- False Report costs the reporter `0.5 HP` and adds no violation.
+- False Report costs the reporter `0.5 HP` and adds no violation. Reporting an innocent third party does not close the actual case. This independent penalty survives both Report and CALLBACK rollback.
+- Determine Report and next-winner eligibility from the pre-violation world, including independent penalties. A player provisionally reduced to zero HP can still report. Defer victory until adjudication or correction.
 - Report uses Point/RPS only.
 
 Point/RPS adjudication:
