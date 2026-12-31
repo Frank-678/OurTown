@@ -29,6 +29,7 @@ set(OT_CORE_SOURCES
   src/audit.cpp
   src/extension.cpp
   src/resolver.cpp
+  src/game_church.cpp
   src/game_combat.cpp
   src/game_compatibility.cpp
   src/game_core.cpp
@@ -98,6 +99,13 @@ if(OT_BUILD_TESTS)
     set_tests_properties(our_town.gui_fallback PROPERTIES
       PASS_REGULAR_EXPRESSION "Our Town C\\+\\+ Terminal")
   endif()
+endif()
+
+option(OT_BUILD_BOARD "Build the local tabletop referee" ON)
+if(OT_BUILD_BOARD)
+  add_executable(our_town_board web/board.cpp)
+  target_link_libraries(our_town_board PRIVATE OurTown::Cli)
+  ot_target_defaults(our_town_board)
 endif()
 
 if(OT_BUILD_EXAMPLES)

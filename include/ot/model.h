@@ -87,6 +87,7 @@ struct Player {
     vector<Item> inventory;
     optional<Aim> aim;
     int cultivationCount=0;
+    int prayer=0; // 1 after kneeling, 2/3 after first/second prayer
     bool alive=true;
     bool disqualified=false;
     bool absent=false;
@@ -94,6 +95,12 @@ struct Player {
     bool termsAdminOverride=false;
     LanguageOptions language;
     string lastOwnAction;
+    int knifeRun=0; // 0: ordinary, 1: forced flying, 2: player's choice (saturated)
+    KnifeMode nextKnife(optional<KnifeMode> choice={}) const {
+        if(knifeRun==0)return KnifeMode::Normal;
+        if(knifeRun==1)return KnifeMode::Flying;
+        return choice.value_or(KnifeMode::Normal);
+    }
 
     bool raw() const { return inventory.empty(); }
 };
@@ -127,6 +134,7 @@ struct WorldSnapshot {
     CompatState compat;
     DogWindow dogWindow;
     FlyWindow flyWindow;
+    int peaceUntil=0,rainUntil=0;
 };
 
 struct PendingViolation {
@@ -136,12 +144,14 @@ struct PendingViolation {
     string type; // currently: self_teleport
     string beforeLocation;
     string afterLocation;
-    bool canPreserveIfAccusedWins=false;
+    bool canKeep=false;
     int turn=0;
     shared_ptr<WorldSnapshot> beforeWorld;
     bool effectApplied=false;
     string operation;
 };
+
+enum class Hearing { Pending, Admitted, Forfeit, ReporterWon, AccusedWon };
 
 struct ReportCase {
     bool active=false;
@@ -153,6 +163,7 @@ struct ReportCase {
     int reporterWins=0;
     int accusedWins=0;
     bool deathMode=false;
+    bool offering=false;
 };
 
 struct CallbackResult {

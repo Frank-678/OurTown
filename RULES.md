@@ -1,6 +1,6 @@
 # Our Town — Core Rules v2.6
 
-This is the executable Core profile. Church prayer, identity victory, and load/defend/fire Report are explicitly outside this version.
+This is the executable Core profile. Church prayers have two selectable effects. Identity victory and load/defend/fire Report are outside this version.
 
 ## 1. Players, agreement, and language options
 
@@ -16,7 +16,7 @@ This is the executable Core profile. Church prayer, identity victory, and load/d
 - Every player has a house with `inside` (height 1), `roof` (height 2), and an outside-door position.
 - The central tower has `tower.1.inside`, `tower.1.outside`, floors 2 and 3. `t1`/`tower.1` mean the inside node. `arena` and `church` are ordinary open ground locations.
 - Reachable ground-level locations may be crossed in one action when intervening house doors permit passage.
-- A closed/locked destination door intercepts an ordinary attempt to enter that house at its outside position.
+- A closed/locked destination door intercepts an ordinary attempt to enter that house at its outside position. If already at that door, walking straight through it instead provisionally enters the interior and is a violation. Report or CALLBACK then applies.
 - Ground movement reaches `tower.1.outside`; `tower.1.outside <-> tower.1.inside` is the tower entrance.
 - Only `tower.1.inside` connects upward to tower 2. Tower floors 2 and 3 remain adjacent.
 - `tower.2 -> tower.1.outside` is a one-way no-damage jump. Its reverse is illegal.
@@ -34,7 +34,7 @@ Close-the-Door-and-Beat-the-Dog is the only ordinary play rule that checks resid
 
 ## 3. Ordinary versus marked illegal operations
 
-Intent is derived exclusively from surface syntax.
+The declaration determines initial intent. Contesting an accidental violation escalates it irrevocably to deliberate.
 
 - The violation-tolerant set contains state-changing actions in Movement/Structures, Items, Cultivation, Combat/Control, and Aim/Fire.
 - Ordinary syntax for a well-formed but illegal included action derives `accidental` after a winner/action-right holder exists.
@@ -80,7 +80,7 @@ Every deterministic illegal effect is provisionally applied and remains Report-e
 - Flying knife: equal height and different vertical projection.
 - Gun: different vertical projection; height may differ.
 - Aim persists through opponent actions and environmental changes.
-- The aimer's own unrelated action cancels Aim. Aim -> Load -> Fire is compatible.
+- The aimer's own unrelated action cancels Aim. Loading preserves Aim only for the exact gun being aimed. Loading a different gun or loading while aiming a flying knife cancels Aim. Firing a gun keeps Aim on the original location, even if its occupants leave. An aimed weapon that changes hands loses Aim.
 - Empty-position Aim/fire is legal.
 
 Flying-knife house entry follows currently open/destroyed structures. Gunfire against a house interior must declare `via door` or `via window` no later than Fire.
@@ -118,7 +118,8 @@ The order is normative.
 - A normally acquired knife starts normal.
 - Normal knife attacks the actor's position for `1 HP` to every other player there.
 - Normal <-> flying conversion costs one action.
-- If a player spends two consecutive own action opportunities acquiring knives, the second is forced flying. Opponent opportunities do not break the chain; another action by that player does.
+- Consecutive acquisitions by the same player yield an ordinary knife first, then a mandatory flying knife. From the third acquisition onward the player chooses each time with `get knife normal` or `get knife flying`. With parameter defaults on, omitted choices default to normal. The first two use `get knife` without a choice.
+- Another player's turn does not interrupt this run. A different completed action by the player resets it. Count personal actions, not knives in inventory. Snapshots restore this progress. OTMAP accepts `knife-run=0|1|2` (2 means at least two).
 - A fired flying knife lands at the attacked position.
 - Self-attack requires a normal knife, deals exactly `1 HP` only to the actor, and does not attack the position.
 
@@ -161,13 +162,21 @@ The order is normative.
 - First cultivation creates one special knife; the creation choice is normal or flying.
 - Third cultivation gives `+1 HP` and may exceed initial HP.
 
+### Church
+
+At church the four actions are `kneel`, `pray`, `pray`, then `pray peace` or `pray rain`. The last choice is immediate. Provisional declarations use the same effects, even outside church. Both timers and all affected positions, doors and prayer progress are included in the pre-action snapshot.
+
+- Peace opens every surviving door, including locks. Closing, locking and ground pickup are blocked for the next 15 ordinary actions.
+- Rain bars roofs and tower 3 for the next 10 ordinary actions. Occupants descend one level safely.
+- The current implementation uses personal consecutive actions, independent turn deadlines, refresh on repeat and no automatic relocking. These durations are provisional. Report input and Point rounds never advance a timer.
+
 ## 12. Close-the-Door-and-Beat-the-Dog
 
 Trigger:
 
 1. The prospective initiator is the owner and is inside that own house.
-2. An enemy stands at that house's outside position.
-3. The enemy opens that door.
+2. Another player (including a teammate) stands at that house's outside position.
+3. That player opens that door.
 4. The owner wins the immediately following ordinary contest.
 5. The owner selects this reaction instead of another action.
 
@@ -194,44 +203,25 @@ Using Dog arms one hidden `fly` entitlement. The owner must win the immediately 
 
 ## 14. Report
 
+- Self-report is an invalid input. It costs no HP, consumes no right and does not close an existing case.
 - Report is a global immediate reaction and consumes no ordinary action right.
 - Eligibility lasts internally until the next contest winner is submitted, but the runtime provides no reminder.
-- False Report costs the reporter `0.5 HP` and adds no violation.
-- Report uses Point/RPS only.
+- False Report costs the reporter `0.5 HP` and adds no violation. Reporting an innocent third party does not close the actual case. This independent penalty survives both Report and CALLBACK rollback.
+- Determine Report and next-winner eligibility from the pre-violation world, including independent penalties. A player provisionally reduced to zero HP can still report. Defer victory until adjudication or correction.
+- A teammate Report pauses for an opponent to take over via `claim PLAYER`. Use `pass` if nobody claims it. Validate the accusation only after the choice. A false filing costs the original filer 0.5 HP. A valid claim transfers the Point role and Point loss penalty to the claimant. No point, answer or next winner is accepted during this pause.
+- A reported accidental violator must choose `admit` or `contest`. Admission revokes the action and costs 1 HP. Contesting upgrades it to deliberate. This decision precedes any Point throw.
+- An explicitly deliberate or contested violation requires Point/RPS. The accused may `forfeit` at any time for a loss, with no downgrade. Winning any one of the first three rounds wins the case for the reporter. Three ties continue to the first decisive round. Otherwise the accused wins after three.
+- If the reporter wins, or the accused forfeits, revoke the action and charge the accused 2.5 HP. If the accused wins, charge the reporter 0.5 HP and apply the permitted-effect test below. An accused win still confirms the violation.
+- Every confirmed violation adds one strike, and the original action remains spent, even on admission. The third strike follows section 13 before a Report can begin.
 
-Point/RPS adjudication:
+## 15. No-Report CALLBACK and permitted effects
 
-- During the first three rounds, the reporter wins immediately by winning any round.
-- If the reporter wins none and the accused wins at least one, the accused wins after round 3.
-- If all three tie, death mode continues until the first non-tie.
+Entering the next ordinary winner closes the previous case. Neither intent costs Report HP on CALLBACK. The submitted winner receives the next right if eligible.
 
-Reporter wins factual adjudication:
-
-- accidental: complete-world rollback, accused `-1 HP`, `V+1`, and restore the original action right if the accused remains eligible;
-- deliberate: complete-world rollback, accused `-2.5 HP`, `V+1`, and the original action right remains spent.
-
-Accused wins C-class adjudication:
-
-- accused still receives `V+1` but no violation HP penalty;
-- reporter loses `0.5 HP`;
-- restore the complete pre-action world first;
-- only the accused's own resulting position may then be reapplied;
-- HP, stun, items, Aim, structures, progress, other-player position, and every other illegal effect remain rolled back.
-
-## 15. No-Report CALLBACK
-
-When the next contest winner is entered while an eligible violation remains, the terminal displays `CALLBACK` and performs ex-officio correction.
-
-Common result:
-
-- rollback the complete illegal operation/world snapshot;
-- accused `V+1`;
-- no Report-style HP penalty.
-
-Action-right result for both intents:
-
-- the violating action right remains spent, so the corrected violating turn is forcibly skipped;
-- the just-submitted next-contest winner receives the current action right if eligible.
+- An unreported accidental violation always rolls back.
+- A deliberate violation may retain its permitted effect either without a Report or by winning Point. The same effect test applies on both paths. A move may retain the actor's landing. Revoking a harmful action undoes its whole effect, including collateral damage and dropped items. Assess harm when the provisional action is applied, before unrelated Report penalties. HP loss, death, disqualification, increased stun or reduced stun tolerance in any other player revoke the whole effect. Stealing a gun alone is permitted. A later attack is evaluated separately.
+- A third strike bypasses this exception. A no-effect declaration creates no new item or target.
+- The terminal uses `check` for referee inspection. Formal tabletop play exposes no preview and has no undo button.
 
 ## 16. 1v1 compatibility
 
@@ -272,4 +262,4 @@ Omitted player values default to HP `4/4`, own interior, `S=0`, `M=3`, `V=0`, de
 
 - Public fixed-team elimination determines victory.
 - Supported rosters include 1v1, free-for-all, symmetric/asymmetric teams, and arbitrary N/K.
-- Church prayer/random effects, identity/role victory, and load/defend/fire Report are not defined in Core v2.6.
+- No random prayer table, identity/role victory or load/defend/fire Report.

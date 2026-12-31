@@ -2,9 +2,36 @@
 
 C++17 rules engine and interpreter for **Our Town Language (OTL) 1.6**. The rules engine and terminal build without third-party libraries; the optional experimental Linux/X11 graphical frontend uses the system X11 development package.
 
+## 直接玩离线版
+
+在 GitHub 的 **Actions → Offline board** 里打开一次成功的构建，下载 **OurTown**，解压后用浏览器打开 `OurTown.html`。所有人共用一台设备，断网也能玩。原来的终端和 X11 入口保留。
+
+1. 先试练习局。小麦和阿蓝各有 2 血，大橘有 5 血。大家在桌上猜拳，点赢家的名字。
+2. 选小麦，点「开门」并确认。下次小麦赢，直接点地图上的竞技场，选「移动」。地图也可以换成地点列表。
+3. 想尝试其他走法，按 `/` 搜索动作。可以按类别选物品和目标，也能直接输入单条 OTL 动作。玩家按界面字母 A 到 L 指代。
+4. 从「新对局」设置 2 至 12 人、队伍、初始血量和指令补全。两人开局可以接龙。五人以上改用地点列表。
+5. 正式局没有行动预览和自由撤回。怀疑上一步违规，自己在录入下一把赢家前点「举报」。裁决时双方同时出拳，再记录结果。
+
+[中文规则和裁决示例](docs/PLAY_ZH.md) · [完整核心规则](RULES.md) · [OTL 语法](LANGUAGE.md)
+
+进度保存在当前浏览器，能否从本地文件恢复取决于浏览器的存储设置。新对局会替换旧进度。该版本用于线下共屏，由参与者如实录入胜者和出拳。账号、完整审计、管理员复核、扩展和自定义残局请用终端。
+
+### Build the single-file tabletop
+
+With Emscripten, Node.js and Python 3 on PATH, run from the repository root.
+
+```bash
+bash scripts/build_browser.sh
+# Output: build/OurTown.html
+# Optional with Python Playwright and its Chromium installed
+python3 tests/browser_smoke.py
+```
+
+The build compiles the same C++ engine and OTL parser, runs the WebAssembly transaction tests, then embeds the engine, scripts and vector tiles in a single HTML file. Open the packaged file. The source template in `web/index.html` requires packaging. The native `make board` target reads the same line protocol on stdin for debugging.
+
 ## Build and verify
 
-Prerequisites: a C++17 compiler. CMake 3.16+ is the portable build path; GNU Make is a POSIX fallback. The optional GUI is Linux/X11 only. Every platform can run the terminal game.
+Prerequisites: a C++17 compiler. CMake 3.16+ is the portable build path; GNU Make is a POSIX fallback. The legacy desktop window is Linux/X11 only. Every platform can run the terminal game.
 
 ```bash
 cmake -S . -B build -DOT_BUILD_TESTS=ON
@@ -34,7 +61,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 If `cmake` is not recognized, install CMake first (for example, `winget install Kitware.CMake`) and open a new terminal.
 
-## Optional graphical interface
+## Optional X11 command window
 
 The graphical frontend is deliberately only a command-window UI: it draws the authoritative engine's output in a window and accepts the same OTL commands. It does not duplicate rules or infer capability status.
 
@@ -157,11 +184,11 @@ Actor-relative movement is available through `up`, `down`, `in`, and `out`. For 
 
 The runtime never announces Report availability. If the next contest winner is entered first, `CALLBACK` appears automatically:
 
-- both intents roll back the complete world snapshot, add `V+1`, and apply no Report HP penalty;
+- both intents add a strike without a Report HP penalty. Accidental actions roll back and deliberate actions may retain permitted effects.
 - the violating action right remains spent, forcing that corrected turn to be skipped;
 - the submitted next-contest winner receives the current action right if eligible.
 
-Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. On an accused-wins C-class result, the full snapshot is restored and only the accused's own resulting position may survive. Setup (or `--admin-dq-review on|off`) selects the `V=2` third-strike policy: off applies immediate rollback / `V=3` / DQ; on pauses for administrator `confirm`, `keep`, or `retry`.
+Illegal effects are provisional, including doors/windows, HP, stun, inventory, Aim, progress, and other players' positions. An accused win allows non-harmful effects under [the same rule](RULES.md) as an unreported deliberate action. Setup (or `--admin-dq-review on|off`) selects the `V=2` third-strike policy: off applies immediate rollback / `V=3` / DQ; on pauses for administrator `confirm`, `keep`, or `retry`.
 
 Dog and Fly are hidden-window abilities: the terminal never announces Dog or Fly availability. After a legal Dog, the same player may use `fly <absolute-location>` as their immediately next ordinary action if they win that next contest. `query dog` and `query fly` reveal only the current actor's capability on demand.
 
@@ -199,6 +226,10 @@ shooter -> B.window -> B.in people
 - Direct `aimdoor`/`aimwindow` shooting is rejected.
 - `aim B.out` targets only outside and never infers a continuation into the house.
 
+## Church
+
+Play `kneel` at church, then `pray`, `pray`, and either `pray peace` or `pray rain`. Each is a separate action. The final choice is part of the third prayer. A direct out-of-sequence declaration such as `cheat pray rain` enters the normal provisional transaction. See [the tabletop guide](docs/PLAY_ZH.md) for durations and examples.
+
 ## Report
 
 ```text
@@ -206,11 +237,12 @@ report A on B
 rep A B
 @A!@B
 
-point rock scissors
-(r|s)
+claim C | pass
+admit | contest
+point rock scissors | (r|s) | forfeit
 ```
 
-Do not append `accidental`, `deliberate`, `a`, or `d`; intent came from the accused movement syntax.
+A teammate Report allows an opponent to claim the case. Otherwise pass. An accused player may admit an accidental violation or contest it at deliberate stakes. A deliberate case proceeds to Point or forfeit. No response restores the spent action right.
 
 ## Player-scoped defaults
 
@@ -309,6 +341,6 @@ See `LANGUAGE.md` for the normative type system, grammar, normalization, default
 
 ## Explicitly inactive in Core v2.6
 
-- Church prayer/random-effect table (`church` remains an ordinary location)
+- Random prayer effects beyond the two defined choices
 - Identity/role victory
 - load/defend/fire Report protocol

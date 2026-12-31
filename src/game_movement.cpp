@@ -12,7 +12,7 @@ bool Game::groundAccessible(const Location& a,const Location& b) const{
     }
 
 bool Game::canMove(const string& a,const string& b) const{
-        if(a==b) return false;
+        if(a==b||(rainActive()&&highGround(b))) return false;
         const auto& s=loc(a);
         const auto& d=loc(b);
         if(groundAccessible(s,d))return true;
@@ -26,7 +26,7 @@ bool Game::canMove(const string& a,const string& b) const{
     }
 
 bool Game::canJump(const string& a,const string& b) const{
-        if(a==b)return false;
+        if(a==b||(rainActive()&&highGround(b)))return false;
         const auto& s=loc(a);const auto& d=loc(b);
         if(s.kind==LocKind::Tower&&s.towerFloor==2&&d.kind==LocKind::TowerOutside)return true;
         if(s.kind==LocKind::HouseRoof&&d.kind==LocKind::HouseOutside&&s.house==d.house)return true;
@@ -46,61 +46,50 @@ void Game::openDoor(const string& name,const string& h){
         if(locked && q.location!=inside(h)) throw RuleError("A locked door cannot be opened from outside.");
         d=DoorState::Open;
         log.push_back(name+(locked?" unlocks and opens ":" opens ")+h+".door.");
-        // Dog trigger: owner inside own house, enemy outside, enemy opens.
-        if(name!=h && players.count(h) && players[h].alive && players[h].location==inside(h) && q.location==outside(h) && players[h].team!=q.team) {
+        // Dog trigger: owner inside own house, a different player opens from outside, regardless of team.
+        if(name!=h && players.count(h) && players[h].alive && players[h].location==inside(h) && q.location==outside(h)) {
             dogWindow={true,h,name,h,turn};
         }
         finishAction(q,"open");
     }
 
-void Game::closeDoor(const string& name,const string& h){Player& q=beginAction(name,"close");requireNearDoor(q,h);if(doors[h]!=DoorState::Open)throw RuleError("Only an open door can be closed.");doors[h]=DoorState::Closed;log.push_back(name+" closes "+h+".door.");finishAction(q,"close");}
+void Game::closeDoor(const string& name,const string& h){Player& q=beginAction(name,"close");if(peaceActive())throw RuleError("Peace keeps all doors open.");requireNearDoor(q,h);if(doors[h]!=DoorState::Open)throw RuleError("Only an open door can be closed.");doors[h]=DoorState::Closed;log.push_back(name+" closes "+h+".door.");finishAction(q,"close");}
 
-void Game::lockDoor(const string& name,const string& h){Player& q=beginAction(name,"lock");requireNearDoor(q,h);if(doors[h]!=DoorState::Closed)throw RuleError("Only a closed door can be locked.");doors[h]=DoorState::Locked;log.push_back(name+" locks "+h+".door.");finishAction(q,"lock");}
+void Game::lockDoor(const string& name,const string& h){Player& q=beginAction(name,"lock");if(peaceActive())throw RuleError("Peace keeps all doors open.");requireNearDoor(q,h);if(doors[h]!=DoorState::Closed)throw RuleError("Only a closed door can be locked.");doors[h]=DoorState::Locked;log.push_back(name+" locks "+h+".door.");finishAction(q,"lock");}
+
+// A walk can be legal even when the requested interior is not reachable.
+optional<string> Game::walkDestination(const string& src,const string& dst) const{
+    if(canMove(src,dst))return dst;
+    const auto& d=loc(dst);
+    if(d.kind==LocKind::HouseInside && canMove(src,outside(d.house))){
+        const auto door=doors.at(d.house);
+        if(door==DoorState::Closed||door==DoorState::Locked)return outside(d.house);
+    }
+    return nullopt;
+}
 
 void Game::moveImpl(const string& name,const string& dst,optional<Intent> violationIntent){
-        Player& q=beginAction(name,"move");
-        string src=q.location;
-        if(canJump(src,dst)){
-            if(src==tower(3)&&dst==tower(1))throw CommandError("tower.3 -> tower.1.in is a jump-only edge; use 'jump t1.in' (or legacy 'jump31').");
-            throw CommandError("This is a jump-only edge; use 'jump <location>', not move/mv.");
-        }
-        if(violationIntent==Intent::Deliberate){
-            if(src==dst)throw MarkedLegalError("A marked illegal move must change position.");
-            if(canMove(src,dst))throw MarkedLegalError("Marked illegal move rejected: "+src+" -> "+dst+" is an ordinary legal move. Use -> without cheat/~~.");
-            q.location=dst;
-            pendingViolation={true,name,Intent::Deliberate,"self_teleport",src,dst,true,turn,nullptr,true,"move "+dst};
-            log.push_back(name+": "+src+" ~~> "+dst+".");
-            finalizeThirdStrikeIfNeeded();
-            finishAction(q,"move");
-            return;
-        }
-        if(!canMove(src,dst)){
-            const auto& s=loc(src);
-            const auto& d=loc(dst);
-            // A reachable ground-level attempt to enter a house with a closed/locked
-            // destination door is stopped at that house's outside position.
-            if(s.z==1 && d.kind==LocKind::HouseInside &&
-               (doors[d.house]==DoorState::Closed || doors[d.house]==DoorState::Locked) &&
-               canMove(src,outside(d.house))){
-                q.location=outside(d.house);
-                log.push_back(name+": "+src+" -> "+q.location+" (destination door stops entry)." );
-                finishAction(q,"move");
-                return;
-            }
-            if(violationIntent==Intent::Accidental){
-                q.location=dst;
-                pendingViolation={true,name,Intent::Accidental,"self_teleport",src,dst,true,turn,nullptr,true,"move "+dst};
-                log.push_back(name+": "+src+" -> "+dst+".");
-                finalizeThirdStrikeIfNeeded();
-                finishAction(q,"move");
-                return;
-            }
-            throw RuleError("Illegal one-step move: "+src+" -> "+dst+".");
-        }
-        q.location=dst;
-        log.push_back(name+": "+src+" -> "+dst+".");
-        finishAction(q,"move");
+    Player& q=p(name);
+    requireAlive(q);
+    const string src=q.location;
+    if(canJump(src,dst)){
+        if(src==tower(3)&&dst==tower(1))throw CommandError("tower.3 -> tower.1.in is a jump-only edge; use 'jump t1.in' (or legacy 'jump31').");
+        throw CommandError("This is a jump-only edge; use 'jump <location>', not move/mv.");
     }
+    requireAwake(q);
+    const auto landing=walkDestination(src,dst);
+    if(violationIntent==Intent::Deliberate&&(src==dst||landing))
+        throw MarkedLegalError("A marked move must be illegal and change position.");
+    if(!landing&&!violationIntent)throw RuleError("Illegal one-step move: "+src+" -> "+dst+".");
+    // Capture Aim, lastOwnAction and hidden reactions BEFORE beginAction.
+    auto snapshot=landing?nullptr:make_shared<WorldSnapshot>(worldSnapshot());
+    beginAction(name,"move");
+    q.location=landing.value_or(dst);
+    const string arrow=violationIntent==Intent::Deliberate?" ~~> ":" -> ";
+    log.push_back(name+": "+src+arrow+q.location+(q.location==dst?".":" (destination door stops entry)."));
+    finishAction(q,"move");
+    if(!landing)recordPositionViolation(name,*violationIntent,"move "+dst,src,dst,std::move(snapshot));
+}
 
 void Game::move(const string& name,const string& dst){moveImpl(name,dst,nullopt);}
 
@@ -123,6 +112,6 @@ void Game::jump31(const string& name){
         jump(name,tower(1));
     }
 
-void Game::wake(const string& name){Player& q=beginAction(name,"wake",true);if(q.stun<=0)throw RuleError("No stun to wake from.");q.stun--;q.lastOwnAction="wake";log.push_back(name+" wakes once -> S="+to_string(q.stun)+", M="+to_string(q.stunCap)+".");}
+void Game::wake(const string& name){Player& q=beginAction(name,"wake",true);if(q.stun<=0)throw RuleError("No stun to wake from.");q.stun--;finishAction(q,"wake");log.push_back(name+" wakes once -> S="+to_string(q.stun)+", M="+to_string(q.stunCap)+".");}
 
 } // namespace ot

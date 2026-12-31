@@ -4,7 +4,17 @@ All notable changes to this project are documented in this file. Release tags us
 
 ## [Unreleased]
 
+### Added
+
+- Added the church prayer sequence, two timed effects, an explicit decision to admit or contest a reported mistake, and an opportunity for opponents to take over teammate reports. Every confirmed violation now spends the action.
+
+- Added a self-contained Chinese tabletop UI with an interactive map, location list, grouped actions, OTL input, practice previews and formal play. It shares the C++ referee via WebAssembly.
+- Added native and browser regression tests for rollback, provisional death, reporting, consecutive acquisitions, aiming and hidden reactions.
+
 ### Changed
+
+- Resolve eligibility before provisional effects and settle victory after correction. Preserve independent false-report penalties. Reject self-reports.
+- Keep a gun aimed at its original location after firing and when loading that same gun. Accept door reactions triggered by teammates. Allow the player to choose knife mode on the third and later consecutive draws.
 
 - Reconstructed the archived release history as annotated Git tags from v1.0 through v2.7. `docs/RELEASE_ARCHIVE_MANIFEST.md` records the evidence and explicitly identifies releases for which no source archive is available.
 - Added a release-metadata check so the C++ version header, CMake project version, README, changelog heading, and pushed release tag cannot silently disagree.

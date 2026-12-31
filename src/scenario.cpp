@@ -4,7 +4,7 @@ namespace ot {
 struct ScenarioPlayerSpec {
     string name,team,location,status="alive",lastOwnAction;
     double hp=4,initialHp=4;
-    int stun=0,stunCap=3,violations=0,cultivation=0;
+    int stun=0,stunCap=3,violations=0,cultivation=0,knifeRun=-1;
     bool defaults=true,hpSpecified=false;
 };
 
@@ -82,7 +82,7 @@ ScenarioSetup parseScenarioCode(const string& code){
             string name=words[1];string foldedName=lower(name);if(name.empty()||name[0]=='@'||name.find(':')!=string::npos)throw RuleError("OTMAP line "+to_string(lineNumber)+": invalid player name.");if(!playerNamesLower.insert(foldedName).second)throw RuleError("OTMAP line "+to_string(lineNumber)+": duplicate player name (case-insensitive) '"+name+"'.");ScenarioPlayerSpec s;s.name=name;s.team=name;s.location=name+".in";
             for(size_t i=2;i<words.size();++i){auto [key,value]=scenarioField(words[i],lineNumber);if(key=="team")s.team=value;else if(key=="hp"){
                     auto slash=value.find('/');try{s.hp=stod(value.substr(0,slash));s.initialHp=slash==string::npos?s.hp:stod(value.substr(slash+1));s.hpSpecified=true;}catch(const exception&){throw RuleError("OTMAP line "+to_string(lineNumber)+": hp must be CURRENT or CURRENT/INITIAL.");}
-                }else if(key=="initial-hp"||key=="initial")s.initialHp=stod(value);else if(key=="loc"||key=="location")s.location=value;else if(key=="s"||key=="stun")s.stun=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="m"||key=="stun-cap")s.stunCap=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="v"||key=="violations")s.violations=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="defaults")s.defaults=scenarioOnOff(value,lineNumber);else if(key=="cult"||key=="cultivation")s.cultivation=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="status")s.status=lower(value);else if(key=="last")s.lastOwnAction=value;else throw RuleError("OTMAP line "+to_string(lineNumber)+": unknown player field '"+key+"'.");}
+                }else if(key=="initial-hp"||key=="initial")s.initialHp=stod(value);else if(key=="loc"||key=="location")s.location=value;else if(key=="s"||key=="stun")s.stun=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="m"||key=="stun-cap")s.stunCap=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="v"||key=="violations")s.violations=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="defaults")s.defaults=scenarioOnOff(value,lineNumber);else if(key=="cult"||key=="cultivation")s.cultivation=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="status")s.status=lower(value);else if(key=="knife-run")s.knifeRun=scenarioNonnegativeInt(value,key,lineNumber);else if(key=="last")s.lastOwnAction=value;else throw RuleError("OTMAP line "+to_string(lineNumber)+": unknown player field '"+key+"'.");}
             if(s.name.empty()||s.team.empty()||s.initialHp<=0||s.hp<0)throw RuleError("OTMAP line "+to_string(lineNumber)+": invalid player name/team/HP.");
             specs[name]=s;playerOrder.push_back(name);
         }else directives.push_back({lineNumber,words});
@@ -90,8 +90,11 @@ ScenarioSetup parseScenarioCode(const string& code){
     if(!header)throw RuleError("Empty scenario: expected OTMAP/1.");
     if(specs.size()<2)throw RuleError("OTMAP requires at least two player declarations.");
     set<string> teams;vector<PlayerSeed> roster;for(const string& name:playerOrder){auto& s=specs[name];teams.insert(lower(s.team));roster.push_back({s.name,s.team,s.initialHp,{s.defaults},true});}if(teams.size()<2)throw RuleError("OTMAP requires at least two declared teams.");
-    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.flyWindow={};game.pendingViolation={};game.pendingDqReview={};game.reportCase={};game.restoredActionRight.reset();game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
-    for(const string& name:playerOrder){auto& source=specs[name];Player& player=game.p(name);player.hp=source.hp;player.initialHp=source.initialHp;player.location=resolveLocationToken(game,source.location);player.stun=source.stun;player.stunCap=source.stunCap;player.violations=source.violations;player.cultivationCount=source.cultivation;player.lastOwnAction=source.lastOwnAction;player.inventory.clear();player.aim.reset();player.alive=true;player.disqualified=false;player.absent=false;string status=source.status;
+    Game game(roster);game.phase=Phase::Standard;game.turn=1;game.compat={};game.dogWindow={};game.flyWindow={};game.pendingViolation={};game.pendingDqReview={};game.reportCase={};game.nextItemId=1;for(auto& [_,items]:game.ground)items.clear();
+    for(const string& name:playerOrder){auto& source=specs[name];Player& player=game.p(name);player.hp=source.hp;player.initialHp=source.initialHp;player.location=resolveLocationToken(game,source.location);player.stun=source.stun;player.stunCap=source.stunCap;player.violations=source.violations;player.cultivationCount=source.cultivation;player.lastOwnAction=source.lastOwnAction;
+        player.knifeRun=source.knifeRun<0?(source.lastOwnAction=="get_knife"?1:0):min(2,source.knifeRun);
+        if(player.knifeRun)player.lastOwnAction="get_knife";
+        player.inventory.clear();player.aim.reset();player.alive=true;player.disqualified=false;player.absent=false;string status=source.status;
         if(status=="dead"){player.alive=false;player.hp=0;}
         else if(status=="dq"){player.alive=false;player.disqualified=true;}
         else if(status=="absent"||status=="absent/dq"){player.alive=false;player.disqualified=true;player.absent=true;}
@@ -127,7 +130,7 @@ ScenarioSetup parseScenarioCode(const string& code){
     }
     game.nextItemId=max(nextAuto,usedIds.empty()?1:*usedIds.rbegin()+1);if(compatStep){game.compat.step=*compatStep;game.compat.lastContributor=compatLast;}
     int present=0;for(const auto& [_,player]:game.players)if(player.alive)present++;if(game.phase==Phase::Compatibility&&present!=2)throw RuleError("OTMAP compatibility phase requires exactly two living players.");if(compatStep&&game.phase!=Phase::Compatibility)throw RuleError("OTMAP compat progress requires phase compatibility.");if(actionActor&&!game.p(*actionActor).alive)throw RuleError("OTMAP action-right holder must be alive.");
-    if(game.dogWindow.active){const auto& dog=game.dogWindow;if(dog.owner!=dog.house||dog.owner==dog.intruder||!game.p(dog.owner).alive||!game.p(dog.intruder).alive||game.p(dog.owner).team==game.p(dog.intruder).team||game.p(dog.owner).location!=Game::inside(dog.house)||game.p(dog.intruder).location!=Game::outside(dog.house)||game.doors.at(dog.house)!=DoorState::Open)throw RuleError("OTMAP dog-window must describe a living owner inside their own house, a living enemy outside, and an open door.");game.dogWindow.openedAfterTurn=game.turn;}
+    if(game.dogWindow.active){const auto& dog=game.dogWindow;if(dog.owner!=dog.house||dog.owner==dog.intruder||!game.p(dog.owner).alive||!game.p(dog.intruder).alive||game.p(dog.owner).location!=Game::inside(dog.house)||game.p(dog.intruder).location!=Game::outside(dog.house)||game.doors.at(dog.house)!=DoorState::Open)throw RuleError("OTMAP dog-window must describe a living owner inside their own house, another living player outside (either team), and an open door.");game.dogWindow.openedAfterTurn=game.turn;}
     if(game.flyWindow.active){const auto& fly=game.flyWindow;if(!game.p(fly.owner).alive)throw RuleError("OTMAP fly-window owner must be alive.");}
     return {std::move(game),std::move(actionActor)};
 }

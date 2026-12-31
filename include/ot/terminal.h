@@ -19,6 +19,7 @@ class Terminal {
     struct ActiveInputAudit {size_t index=0;size_t eventStart=0;};
     struct CheckResult {string outcome;string detail;};
 
+    void spendRight(const Game& beforeAction,const Game& undoState,const string& actor);
     string auditStateFingerprint() const;
 
     ActiveInputAudit beginAuditedInput(const string& prompt,const string& actor,const string& raw);
@@ -85,6 +86,7 @@ public:
     bool meta(const vector<string>& parts);
 
     bool grant(const string& actor);
+    string boardInput(const string& input,bool preview);
 
     bool forceViolationEffect(const string& actor,const ActionCommand& command);
 
@@ -92,9 +94,7 @@ public:
 
     void resolveAdministratorDqReview(string line);
 
-    void parseReportGlobal(string line);
-
-    void applyRestoredActionRight();
+    Hearing parseReportGlobal(string line);
 
     void showCompleteAuditLog() const;
 

@@ -22,11 +22,11 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
             }
             if(c=="wake"){
                 if(q.stun<=0)return false;
-                q.stun--;q.lastOwnAction="wake";game.log.push_back(actor+" provisionally forces wake -> S="+to_string(q.stun)+".");return true;
+                q.stun--;q.knifeRun=0;q.lastOwnAction="wake";game.log.push_back(actor+" provisionally forces wake -> S="+to_string(q.stun)+".");return true;
             }
             if(c=="get"){
                 string x=parts.size()>1?lower(parts[1]):"knife";begin("get");Item item;
-                if(x=="knife"||x=="k"){item=game.makeItem(ItemKind::Knife);if(q.lastOwnAction=="get_knife")item.knifeMode=KnifeMode::Flying;q.inventory.push_back(item);finish("get_knife");}
+                if(x=="knife"||x=="k"){item=game.makeItem(ItemKind::Knife);item.knifeMode=q.nextKnife(parts.size()==3?optional<KnifeMode>(parseKnifeMode(parts[2])):nullopt);q.inventory.push_back(item);finish("get_knife");}
                 else if(x=="gun"||x=="g"){q.inventory.push_back(game.makeItem(ItemKind::Gun));finish("get_gun");}
                 else if(x=="bullet"||x=="ammo"||x=="b"){q.inventory.push_back(game.makeItem(ItemKind::Bullet));finish("get_bullet");}
                 else return false;
@@ -39,7 +39,7 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 int a,b;if(parts.size()==3){a=resolveItem(actor,parts[1],ItemKind::Bullet);b=resolveItem(actor,parts[2],ItemKind::Bullet);}else{auto ids=firstItems(actor,ItemKind::Bullet,2);a=ids[0];b=ids[1];}if(a==b)return false;begin("combine");game.eraseItem(q,a);game.eraseItem(q,b);Item ap=game.makeItem(ItemKind::Bullet);ap.ammoType=AmmoType::AP;q.inventory.push_back(ap);game.log.push_back(actor+" provisionally forces combine -> "+ap.label()+".");finish("combine");return true;
             }
             if(c=="load"){
-                int gid,bid;if(parts.size()==3){gid=resolveItem(actor,parts[1],ItemKind::Gun);bid=resolveItem(actor,parts[2],ItemKind::Bullet);}else{gid=resolveItem(actor,"gun",ItemKind::Gun);bid=resolveItem(actor,"bullet",ItemKind::Bullet);}begin("load");AmmoType ammo=game.item(q,bid).ammoType;game.item(q,gid).loaded.push_back(ammo);game.eraseItem(q,bid);game.log.push_back(actor+" provisionally forces load into gun#"+to_string(gid)+".");finish("load");return true;
+                int gid,bid;if(parts.size()==3){gid=resolveItem(actor,parts[1],ItemKind::Gun);bid=resolveItem(actor,parts[2],ItemKind::Bullet);}else{gid=resolveItem(actor,"gun",ItemKind::Gun);bid=resolveItem(actor,"bullet",ItemKind::Bullet);}begin(q.aim&&q.aim->weaponId!=gid?"load_other_gun":"load");AmmoType ammo=game.item(q,bid).ammoType;game.item(q,gid).loaded.push_back(ammo);game.eraseItem(q,bid);game.log.push_back(actor+" provisionally forces load into gun#"+to_string(gid)+".");finish("load");return true;
             }
             if(c=="drop"||c=="symbolic-drop"){
                 vector<int> ids;if(parts.size()==1||(parts.size()>1&&(lower(parts[1])=="all"||parts[1]=="*"))){for(const auto& x:q.inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string s=parts[i];if(!s.empty()&&s[0]=='-')s=s.substr(1);ids.push_back(resolveItem(actor,s));}if(ids.empty())return false;begin("drop");for(int id:ids){Item x=game.item(q,id);game.eraseItem(q,id);game.ground[q.location].push_back(x);}game.log.push_back(actor+" provisionally forces drop.");finish("drop");return true;
@@ -50,7 +50,15 @@ bool Terminal::forceViolationEffect(const string& actor,const ActionCommand& com
                 game.log.push_back(actor+" provisionally forces pickup-all.");finish("pickup");return true;
             }
             if(c=="steal"||c=="symbolic-steal"){
-                string target,sel;if(c=="steal"){if(parts.size()<2)return false;target=resolvePlayer(parts[1]);sel=parts.size()==3?parts[2]:"";}else{if(parts.size()!=2)return false;string z=parts[1];auto slash=z.find('/');if(slash==string::npos)return false;target=resolvePlayer(z.substr(2,slash-2));sel=z.substr(slash+1);}Player& victim=game.p(target);if(victim.inventory.empty())return false;int id=sel.empty()?victim.inventory.front().id:resolveItem(target,sel);begin("steal");Item x=game.item(victim,id);game.eraseItem(victim,id);q.inventory.push_back(x);game.log.push_back(actor+" provisionally forces steal of "+x.label()+" from "+target+".");finish("steal");return true;
+                string target,sel;if(c=="steal"){if(parts.size()<2)return false;target=resolvePlayer(parts[1]);sel=parts.size()==3?parts[2]:"";}else{if(parts.size()!=2)return false;string z=parts[1];auto slash=z.find('/');if(slash==string::npos)return false;target=resolvePlayer(z.substr(2,slash-2));sel=z.substr(slash+1);}Player& victim=game.p(target);if(victim.inventory.empty())return false;int id=sel.empty()?victim.inventory.front().id:resolveItem(target,sel);begin("steal");Item x=game.item(victim,id);if(victim.aim&&victim.aim->weaponId==id)victim.aim.reset();game.eraseItem(victim,id);q.inventory.push_back(x);game.log.push_back(actor+" provisionally forces steal of "+x.label()+" from "+target+".");finish("steal");return true;
+            }
+            if(c=="kneel"){
+                begin("kneel");q.prayer=1;finish("kneel");return true;
+            }
+            if(c=="pray"){
+                begin("pray");
+                game.applyPrayer(q,parts.size()>1?lower(parts[1]):"");
+                return true;
             }
             if(c=="cultivate"){
                 optional<KnifeMode> reward;if(parts.size()==2)reward=parseKnifeMode(parts[1]);else if(q.cultivationCount==0)reward=KnifeMode::Normal;begin("cultivate");int next=++q.cultivationCount;
@@ -120,10 +128,13 @@ bool Terminal::executeAction(const string& actor,string line){
             if(phaseViolation&&!isViolationTolerantVerb(c))
                 throw RuleError("This command is unavailable in the active phase and is outside the violation-tolerant instruction set.");
 
+            if((c=="dog"||c=="wake"||c=="suplex"||c=="pickup"||c=="refuse")&&parts.size()!=1)
+                throw CommandError(c+" takes no arguments.");
             if(c=="move"){
                 if(parts.size()!=2)throw CommandError("Usage: move <location>");
                 movementTarget=resolveMovementTarget(actor,parts[1]);
                 if(phaseViolation){
+                    if(game.canJump(game.p(actor).location,*movementTarget))throw CommandError("This is a jump-only edge; use jump.");
                     string src=game.p(actor).location;game=before;
                     if(src!=*movementTarget)game.recordPositionViolation(actor,command.deliberate?Intent::Deliberate:Intent::Accidental,command.canonical(),src,*movementTarget);
                     else game.recordRevokedViolation(actor,command.deliberate?Intent::Deliberate:Intent::Accidental,command.canonical(),"the violating command produced no self-position change");
@@ -143,8 +154,18 @@ bool Terminal::executeAction(const string& actor,string line){
             else if(c=="wake")game.wake(actor);
             else if(c=="get"){
                 if(parts.size()==1)requireParameterDefaults(actor,"the item kind");
-                string x=parts.size()>1?lower(parts[1]):"knife";if(parts.size()>2)throw CommandError("Usage: get [knife|gun|bullet]");if(!x.empty()&&x[0]=='#')x=x.substr(1);
-                if(x=="knife"||x=="k")game.getKnife(actor);else if(x=="gun"||x=="g")game.getGun(actor);else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);else throw CommandError("get supports knife, gun, bullet.");
+                string x=parts.size()>1?lower(parts[1]):"knife";
+                if(!x.empty()&&x[0]=='#')x=x.substr(1);
+                const bool knife=x=="knife"||x=="k";
+                if(parts.size()>(knife?3u:2u))throw CommandError("Usage: get knife [normal|flying] | get gun | get bullet");
+                if(knife){
+                    optional<KnifeMode> choice;
+                    if(parts.size()==3)choice=parseKnifeMode(parts[2]);
+                    else if(game.p(actor).knifeRun>=2)requireParameterDefaults(actor,"normal or flying for the reward knife");
+                    game.getKnife(actor,choice);
+                }else if(x=="gun"||x=="g")game.getGun(actor);
+                else if(x=="bullet"||x=="ammo"||x=="b")game.getBullet(actor);
+                else throw CommandError("get supports knife, gun, bullet.");
             }
             else if(c=="convert"){if(parts.size()>2)throw CommandError("Usage: convert [knife]");if(parts.size()==1)requireParameterDefaults(actor,"the knife selector");string selector=parts.size()==2?parts[1]:"knife";game.convertKnife(actor,resolveItem(actor,selector,ItemKind::Knife));}
             else if(c=="combine"){
@@ -165,6 +186,7 @@ bool Terminal::executeAction(const string& actor,string line){
             else if(c=="drop"||c=="symbolic-drop"){
                 if(parts.size()==1)requireParameterDefaults(actor,"all or explicit item selectors");
                 vector<int> ids;bool all=parts.size()==1||(parts.size()>1&&(lower(parts[1])=="all"||parts[1]=="*"));
+                if(all&&parts.size()>2)throw CommandError("drop all takes no further selectors.");
                 if(all){for(const auto& x:game.p(actor).inventory)ids.push_back(x.id);}else for(size_t i=1;i<parts.size();++i){string t=parts[i];if(!t.empty()&&t[0]=='-')t=t.substr(1);ids.push_back(resolveItem(actor,t));}game.dropItems(actor,ids);
             }
             else if(c=="pickup")game.pickupAll(actor);
@@ -192,7 +214,12 @@ bool Terminal::executeAction(const string& actor,string line){
                 int id;string targetToken;size_t extra;bool firstIsLocation=true;try{resolveLocation(parts[1]);}catch(const CommandError&){firstIsLocation=false;}
                 if(firstIsLocation){requireParameterDefaults(actor,"the weapon selector");targetToken=parts[1];extra=2;try{id=resolveItem(actor,"gun",ItemKind::Gun);}catch(const RuleError&){id=resolveItem(actor,"knife/f",ItemKind::Knife,KnifeMode::Flying);}}
                 else{if(parts.size()<3)throw CommandError("Explicit weapon requires a target location.");id=resolveItem(actor,parts[1]);targetToken=parts[2];extra=3;}
-                string pen;if(parts.size()>extra){if(lower(parts[extra])=="via"&&parts.size()>extra+1)pen=lower(parts[extra+1]);else pen=lower(parts[extra]);}
+                string pen;
+                if(parts.size()>extra){
+                    if(lower(parts[extra])=="via")++extra;
+                    if(parts.size()!=extra+1)throw CommandError("Use exactly one trajectory: via door or via window.");
+                    pen=lower(parts[extra]);
+                }
                 if(!pen.empty()&&pen!="door"&&pen!="window")throw CommandError("Penetration path must be door or window.");
                 game.aim(actor,id,resolveLocation(targetToken),pen);
             }
@@ -235,7 +262,16 @@ bool Terminal::executeAction(const string& actor,string line){
                 retainRight=result.status==ExtensionStatus::AppliedRetainActionRight;
                 if(!result.message.empty())game.log.push_back("extension["+c+"]: "+result.message);
             }
-            else if(c=="pray")throw CommandError("pray is not defined by the active Core profile; church is an ordinary location.");
+            else if(c=="kneel"){
+                if(parts.size()!=1)throw CommandError("Usage: kneel");
+                game.kneel(actor);
+            }
+            else if(c=="pray"){
+                string spell=parts.size()>1?lower(parts[1]):"";
+                if(parts.size()>2||(!spell.empty()&&spell!="peace"&&spell!="rain"))
+                    throw CommandError("Usage: pray [peace|rain]");
+                game.pray(actor,spell);
+            }
             else throw CommandError("Unknown action: "+parts[0]+". Use 'help'.");
 
             bool newViolation=game.pendingViolation.active&&!before.pendingViolation.active;
@@ -297,8 +333,11 @@ bool Terminal::executeAction(const string& actor,string line){
                 game.recordPositionViolation(actor,intent,command.canonical(),game.p(actor).location,*movementTarget,make_shared<WorldSnapshot>(before.worldSnapshot()));
             else if(forceViolationEffect(actor,command))
                 game.recordProvisionalViolation(actor,intent,command.canonical(),before.worldSnapshot(),false,e.what());
-            else
+            else{
+                // A failed provisional attempt may already have touched Aim.
+                game=before;
                 game.recordRevokedViolation(actor,intent,command.canonical(),e.what());
+            }
             cout<<(game.automaticThirdStrikeResolved?"AUTOMATIC THIRD-STRIKE DQ":game.pendingDqReview.active?"ADMINISTRATOR DQ REVIEW REQUIRED":"PROVISIONAL "+intentName(intent)+" violation")<<":\n";
             for(size_t i=oldLog;i<game.log.size();++i)if(game.log.isPublic(i))cout<<"  - "<<game.log[i]<<"\n";
             lastActionOutcome=game.automaticThirdStrikeResolved?"automatic_third_strike_dq":game.pendingDqReview.active?"pending_third_strike_dq_review":"provisional_"+intentName(intent)+"_violation";

@@ -170,13 +170,13 @@ void selfTest() {
         if(g.p("A").location!="arena"||g.p("A").violations!=1||fabs(g.p("B").hp-3.5)>1e-9)
             throw runtime_error("C-class preservation failed");
     }
-    // 12. No Report before next contest: D-class correction, rollback, V+1, no HP penalty.
+    // 12. No Report before next contest: keep a deliberate move, V+1, no HP penalty.
     {
         Game g({{"A","r"},{"B","b"},{"C","g"}},4);
         g.phase=Phase::Standard;
         g.deliberateMove("A","arena");
         g.exOfficioIfNeeded();
-        if(g.p("A").location!=Game::inside("A")||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
+        if(g.p("A").location!="arena"||g.p("A").violations!=1||fabs(g.p("A").hp-4)>1e-9)
             throw runtime_error("D-class correction failed");
     }
     // 13. A confirmed DQ preserves inventory rather than treating it as natural death.
@@ -321,13 +321,13 @@ void selfTest() {
     {
         Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","move t3");
         if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9)throw runtime_error("provisional self-position effect failed");
-        t.parseReportGlobal("rep B A");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
+        t.parseReportGlobal("rep B A");t.parseReportGlobal("contest");t.parseReportGlobal("point rock paper");t.parseReportGlobal("point rock rock");t.parseReportGlobal("point paper paper");cout.rdbuf(old);
         if(t.inspectGame().p("A").location!=Game::tower(3)||fabs(t.inspectGame().p("A").hp-4)>1e-9||t.inspectGame().p("A").violations!=1||fabs(t.inspectGame().p("B").hp-3.5)>1e-9)throw runtime_error("C-class self-position-only preservation failed");
     }
-    // 32. Reporter win restores the complete snapshot, then applies accidental penalties/right restoration.
+    // 32. Reporter win restores the complete snapshot, then applies the accidental penalty, with the right spent.
     {
-        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","open B");t.parseReportGlobal("rep B A");t.parseReportGlobal("point rock scissors");cout.rdbuf(old);
-        if(t.inspectGame().doors.at("B")!=DoorState::Closed||fabs(t.inspectGame().p("A").hp-3)>1e-9||t.inspectGame().p("A").violations!=1||t.currentActionActor()!=optional<string>("A"))throw runtime_error("Report full-snapshot rollback failed");
+        Terminal t{Game({{"A","r"},{"B","b"},{"C","g"}},4)};ostringstream out;streambuf* old=cout.rdbuf(out.rdbuf());t.grant("A");t.executeAction("A","open B");t.parseReportGlobal("rep B A");t.parseReportGlobal("admit");cout.rdbuf(old);
+        if(t.inspectGame().doors.at("B")!=DoorState::Closed||fabs(t.inspectGame().p("A").hp-3)>1e-9||t.inspectGame().p("A").violations!=1||t.currentActionActor())throw runtime_error("Report full-snapshot rollback failed");
     }
     // 33. Malformed/player-disabled syntax remains an error; a well-formed rule violation is consumed.
     {
@@ -499,7 +499,293 @@ void selfTest() {
         bool saved=false;error_code ec;filesystem::path directory=root/"history-test";for(const auto& entry:filesystem::directory_iterator(directory,ec))if(entry.path().extension()==".jsonl")saved=true;
         if(ec||!saved||historyOut.str().find("User history saved:")==string::npos)throw runtime_error("authenticated user history was not saved");
     }
-    cout<<"ALL SELF-TESTS PASSED (48 rule groups)\n";
+    // A terminal transcript exercises the real two-stage and one-line inputs.
+    auto play=[](Game g,const string& script){
+        Terminal t{std::move(g)};
+        istringstream input(script);
+        ostringstream output;
+        auto* in=cin.rdbuf(input.rdbuf());
+        auto* out=cout.rdbuf(output.rdbuf());
+        try{t.run();}catch(...){cin.rdbuf(in);cout.rdbuf(out);throw;}
+        cin.rdbuf(in);cout.rdbuf(out);
+        return t;
+    };
+    auto match=[](){return Game({{"A","r"},{"B","b"},{"C","g"}},4);};
+    // 49. A closed or locked destination intercepts a legal walk. Marking it
+    // cannot turn the very same request into a teleport.
+    for(auto state:{DoorState::Closed,DoorState::Locked}){
+        auto g=match();g.openDoor("A","A");g.doors["B"]=state;
+        auto t=play(g,"A\ncheck(move B.in)\ncheat move B.in\nmove B.in\n");
+        if(t.inspectOperations().at(1).outcome!="legal"||t.inspectOperations().at(2).outcome!="rejected_marked_legal"||
+            t.inspectGame().pendingViolation.active||t.inspectGame().p("A").location!=Game::outside("B"))
+            throw runtime_error("intercepted walk / marked legality mismatch");
+    }
+    // 50. A spent reaction must not leak into a later contest, even on CALLBACK.
+    for(string act:{"A -> get knife\n","A\nget knife\n","A -> move t3\n"}){
+        auto g=match();g.p("B").location=Game::outside("A");
+        auto t=play(g,"B -> open A\n"+act+"A\ndog\n");
+        if(t.inspectGame().dogWindow.active||t.inspectGame().flyWindow.active||
+           t.currentActionActor()!=optional<string>("A"))throw runtime_error("Dog survived a spent action");
+    }
+    // 51. The accused can preserve position only, never the cancellation of Aim.
+    {
+        auto g=match();g.p("A").location="arena";
+        int gun=g.getGun("A").id;g.aim("A",gun,"church");
+        auto t=play(g,"A -> move t3\nrep B A\ncontest\n(r|p)\n(r|r)\n(r|r)\n");
+        const auto& a=t.inspectGame().p("A");
+        if(!a.aim||a.aim->weaponId!=gun||a.lastOwnAction!="aim"||a.location!=Game::tower(3)||a.violations!=1)
+            throw runtime_error("C-class failed to restore non-position state");
+    }
+    auto fatal=[](){
+        Game g({{"A","r"},{"B","b"}},1);
+        g.phase=Phase::Standard;
+        g.p("B").location=g.p("A").location;
+        g.getKnife("A");g.p("A").stun=1;
+        return g;
+    };
+    // 52. Provisional death cannot silence the last opponent or decide victory.
+    {
+        auto t=play(fatal(),"A -> knife #2\nrep B A\nadmit\n");
+        const Game& g=t.inspectGame();
+        if(!g.p("B").alive||g.p("A").alive||g.winnerTeam()!=optional<string>("b")||g.p("A").violations!=1)
+            throw runtime_error("provisional casualty could not report");
+    }
+    // 53. The same casualty can win the following contest after correction.
+    {
+        auto t=play(fatal(),"A -> knife #2\nB\n");
+        const Game& g=t.inspectGame();
+        if(!g.p("B").alive||g.p("A").violations!=1||t.currentActionActor()!=optional<string>("B"))
+            throw runtime_error("provisional casualty could not win following contest");
+    }
+    // 54. A false report penalty against a third party survives correction.
+    {
+        auto t=play(match(),"A -> open B\nrep B C\nC\n");
+        if(t.inspectGame().p("B").hp!=3.5||t.inspectGame().doors.at("B")!=DoorState::Closed)
+            throw runtime_error("false report rolled back with independent action");
+    }
+    // 55. A second shot follows the original location, not its former occupant.
+    {
+        auto g=match();g.p("A").location="arena";g.p("B").location="church";
+        int gun=g.getGun("A").id;
+        for(int i=0;i<2;i++){int b=g.getBullet("A").id;g.loadGun("A",gun,b);}
+        g.aim("A",gun,"church");g.fireGun("A",gun,AmmoType::Normal);
+        g.move("B",Game::towerOutside());g.fireGun("A",gun,AmmoType::Normal);
+        if(g.p("B").hp!=3||!g.p("A").aim||!g.item(g.p("A"),gun).loaded.empty())
+            throw runtime_error("second shot did not keep its original location");
+    }
+    // 56. Unresolved IDs, stray arguments and separator-only input are not actions.
+    {
+        auto t=play(match(),"|\nA\n,\nknife #999\nwake extra\npickup extra\nget gun\n");
+        if(t.inspectGame().turn!=2||t.inspectGame().pendingViolation.active||t.inspectGame().p("A").inventory.size()!=1)
+            throw runtime_error("invalid token consumed the action right");
+    }
+    // 57. No stale Aim after the weapon changes owner or a knife user loads a gun.
+    {
+        auto g=match();g.p("A").location="arena";g.p("B").location="arena";
+        int gun=g.getGun("A").id,knife=g.getKnife("A").id,b=g.getBullet("A").id;
+        g.convertKnife("A",knife);g.aim("A",knife,"church");g.loadGun("A",gun,b);
+        if(g.p("A").aim)throw runtime_error("knife Aim survived loading a gun");
+        g.aim("A",gun,"church");g.steal("B","A",gun);
+        if(g.p("A").aim)throw runtime_error("Aim survived loss of weapon");
+    }
+    // 58. Load only preserves the sight line of the exact gun being loaded.
+    {
+        auto g=match();g.p("A").location="arena";
+        const int gun=g.getGun("A").id, other=g.getGun("A").id;
+        const int first=g.getBullet("A").id, second=g.getBullet("A").id;
+        g.aim("A",gun,"church");
+        g.loadGun("A",gun,first);
+        if(!g.p("A").aim||g.p("A").aim->weaponId!=gun)
+            throw runtime_error("loading the aimed gun cancelled Aim");
+        g.loadGun("A",other,second);
+        if(g.p("A").aim)throw runtime_error("Aim survived loading another gun");
+    }
+    // 59. B's mistake must not protect A from C's timely report.
+    {
+        auto t=play(match(),"A -> open B\nrep B C\nrep C A\nadmit\n");
+        const auto& g=t.inspectGame();
+        if(g.p("B").hp!=3.5||g.p("A").hp!=3||g.p("A").violations!=1||
+           t.currentActionActor()||g.turn!=2||g.doors.at("B")!=DoorState::Closed)
+            throw runtime_error("false report interfered with a later valid report");
+    }
+    // 60. The opener may be an ally. Only the owner can react.
+    {
+        Game g({{"A","r"},{"B","r"},{"C","b"}},4);
+        g.p("B").location=Game::outside("A");
+        g.openDoor("B","A");
+        if(!g.dogWindow.active)throw runtime_error("teammate failed to trigger Dog");
+        g.dog("A");
+        if(g.p("B").location!=Game::inside("A")||g.p("A").location!=Game::outside("A")||
+           g.doors.at("A")!=DoorState::Closed||!g.flyWindow.active)
+            throw runtime_error("teammate Dog did not swap and close");
+    }
+    // 61. An approach stops outside. A second attempt crosses provisionally.
+    for(auto door:{DoorState::Closed,DoorState::Locked}){
+        auto g=match();g.doors["B"]=door;g.p("A").location="arena";
+        g.ordinaryMove("A",Game::inside("B"));
+        if(g.pendingViolation.active||g.p("A").location!=Game::outside("B"))
+            throw runtime_error("approach to a shut door failed");
+        auto t=play(g,"A -> in\nC\n");
+        if(t.inspectGame().p("A").location!=Game::outside("B")||t.inspectGame().p("A").violations!=1||
+           t.currentActionActor()!=optional<string>("C"))throw runtime_error("door CALLBACK failed");
+        g.ordinaryMove("A",Game::inside("B"));
+        if(!g.pendingViolation.active||g.p("A").location!=Game::inside("B"))
+            throw runtime_error("door crossing was not provisional");
+        g.report("B","A");g.answerReport("admit");
+        if(g.p("A").location!=Game::outside("B")||g.p("A").hp!=3||g.doors.at("B")!=door)
+            throw runtime_error("door Report failed");
+    }
+    // 62. Choice after two consecutive personal acquisitions, not bag size.
+    {
+        auto t=play(match(),"A -> get knife\nB -> get gun\nA -> get knife\nA -> get knife normal\nA -> get knife flying\nA -> open A\nA -> get knife\n");
+        const auto& p=t.inspectGame().p("A");
+        if(p.inventory.size()!=5||p.knifeRun!=1)throw runtime_error("knife run length");
+        for(int i=0;i<5;i++)if(p.inventory[i].knifeMode!=(i%2?KnifeMode::Flying:KnifeMode::Normal))
+            throw runtime_error("knife run choice or reset");
+    }
+    // 63. A rejected declaration and a rolled-back turn both preserve the reward.
+    {
+        auto t=play(match(),"A -> get knife\nA -> get knife\nA -> open B\nA -> get knife flying\n");
+        const auto& p=t.inspectGame().p("A");
+        if(p.inventory.size()!=3||p.inventory.back().knifeMode!=KnifeMode::Flying||p.violations!=1)
+            throw runtime_error("knife reward lost across rollback");
+        auto strict=match();strict.p("A").language.parameterDefaults=false;
+        auto u=play(strict,"A -> get knife\nA -> get knife\nA -> get knife\nget knife normal\n");
+        if(u.inspectGame().p("A").inventory.size()!=3||u.inspectGame().turn!=4)
+            throw runtime_error("explicit reward choice consumed a second right");
+    }
+    // 64. Self-report neither costs HP nor seals a valid third-party case.
+    {
+        auto t=play(match(),"A -> open B\nrep A A\nrep B A\nadmit\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=3||g.p("A").violations!=1||g.reportCase.active||g.p("B").hp!=4||
+           t.currentActionActor())throw runtime_error("self-report changed adjudication");
+    }
+    // 65. A contest irrevocably raises the stakes even if the accused quits.
+    for(const string& response:vector<string>{"contest\npoint r s","contest\nadmit\nforfeit"}){
+        auto t=play(match(),"A -> open B\nrep B A\n"+response+"\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=1.5||g.p("A").violations!=1||t.currentActionActor()||
+           g.reportCase.active||g.doors.at("B")!=DoorState::Closed)
+            throw runtime_error("a contested case was downgraded");
+    }
+    // 66. An accidental case must receive a response first. No free RPS probe.
+    {
+        auto t=play(match(),"A -> open B\nrep B A\npoint r s\nforfeit\n");
+        const auto& c=t.inspectGame().reportCase;
+        if(!c.active||c.rounds||c.intent!=Intent::Accidental)throw runtime_error("missing response accepted");
+    }
+    // 67. A declared deliberate violation has no admission option.
+    {
+        auto t=play(match(),"A -> cheat open B\nrep B A\nadmit\nforfeit\n");
+        const auto& g=t.inspectGame();
+        if(g.p("A").hp!=1.5||g.p("A").violations!=1||t.currentActionActor()||
+           g.reportCase.active||g.doors.at("B")!=DoorState::Closed)throw runtime_error("forfeit penalty");
+    }
+    // 68. Same illegal declaration has different stakes and no free retry.
+    for(const string& cmd:vector<string>{"A -> open B\nC\n","A -> cheat open B\nC\n",
+             "A -> open B\nrep B A\ncontest\npoint r p\npoint r r\npoint s s\n"}){
+        auto t=play(match(),cmd);
+        const auto& g=t.inspectGame();
+        bool ordinary=cmd=="A -> open B\nC\n";
+        if(g.doors.at("B")!=(ordinary?DoorState::Closed:DoorState::Open)||g.p("A").violations!=1||
+           g.p("A").hp!=4||g.turn!=2)throw runtime_error("deliberate environment benefit");
+    }
+    // 69. Direct and collateral damage is provisional even with a successful defense.
+    for(const string& ending:vector<string>{"B\n","rep B A\npoint r p\npoint r r\npoint p p\n"}){
+        auto g=match();g.p("B").location=g.p("C").location=g.p("A").location;
+        g.getKnife("A");g.p("A").stun=1;
+        auto t=play(g,"A -> cheat knife #2\n"+ending);
+        const auto& final=t.inspectGame();
+        if(final.p("B").hp!=(ending=="B\n"?4:3.5)||final.p("C").hp!=4||final.p("A").violations!=1)
+            throw runtime_error("harm survived deliberate settlement");
+    }
+    // 70. A teammate cannot rush a case into a friendly adjudication.
+    for(const string& answer:vector<string>{"claim C","pass"}){
+        auto g=match();g.p("B").team=g.p("A").team;
+        auto t=play(g,"A -> move church\nrep B A\nadmit\nclaim A\n"+answer+"\ncontest\npoint r p\npoint r r\npoint r r\n");
+        const auto& final=t.inspectGame();
+        if(final.reportCase.active||final.p("A").location!="church"||
+           final.p("B").hp!=(answer=="pass"?3.5:4)||final.p("C").hp!=(answer=="pass"?4:3.5))
+            throw runtime_error("wrong claimant was charged");
+    }
+    // 71. Four ordinary actions. Other players may act between the prayers.
+    {
+        auto g=match();g.p("A").location="church";g.doors["C"]=DoorState::Locked;
+        auto t=play(g,"A -> kneel\nA -> pray\nB -> get knife\nA -> pray\nA -> pray peace\n");
+        const auto& end=t.inspectGame();
+        if(end.turn!=6||end.peaceUntil-end.turn+1!=15||end.p("A").prayer||
+           end.doors.at("C")!=DoorState::Open||end.p("A").violations)
+            throw runtime_error("legal prayer progression or duration");
+    }
+    // 72. A remote declaration may change the whole town, then lose on claim.
+    {
+        auto g=match();g.p("B").team=g.p("A").team;g.doors["B"]=DoorState::Locked;
+        auto t=play(g,"A -> cheat pray peace\nrep B A\nclaim C\nforfeit\n");
+        const auto& end=t.inspectGame();
+        if(end.peaceActive()||end.doors.at("B")!=DoorState::Locked||
+           end.p("A").hp!=1.5||end.p("A").violations!=1||end.turn!=2||t.currentActionActor())
+            throw runtime_error("forfeit left a remote prayer active");
+    }
+    // 73. Rain and its position changes roll back together.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.p("C").location=Game::roof("A");
+        auto t=play(g,"A -> pray rain\nrep B A\nadmit\n");
+        const auto& end=t.inspectGame();
+        if(end.rainActive()||end.p("B").location!=Game::tower(3)||
+           end.p("C").location!=Game::roof("A")||end.p("A").hp!=3||t.currentActionActor())
+            throw runtime_error("rain rollback failed");
+    }
+    // 74. A successful defense preserves the spell, without spending RPS turns.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.p("C").location=Game::roof("A");
+        auto t=play(g,"A -> pray rain\nrep B A\ncontest\npoint r p\npoint r r\npoint s s\n");
+        auto end=t.inspectGame();
+        if(!end.rainActive()||end.p("B").location!=Game::tower(2)||end.p("B").hp!=3.5||
+           end.p("C").location!=Game::inside("A")||end.p("C").hp!=4||end.rainUntil-end.turn+1!=10||
+           end.canMove(Game::inside("B"),Game::roof("B")))throw runtime_error("rain effect or timing");
+        end.turn=end.rainUntil;
+        if(end.canMove(Game::tower(2),Game::tower(3)))throw runtime_error("rain expired early");
+        ++end.turn;
+        if(!end.canMove(Game::tower(2),Game::tower(3)))throw runtime_error("rain did not expire");
+    }
+    // 75. Peace neither repairs destroyed doors nor enables a permanent pickup.
+    {
+        auto g=match();g.p("B").location=Game::tower(3);g.doors["C"]=DoorState::Destroyed;
+        auto t=play(g,"A -> cheat pray peace\nB -> pickup\nC\n");
+        const auto& end=t.inspectGame();
+        if(!end.peaceActive()||end.doors.at("C")!=DoorState::Destroyed||
+           !end.p("B").inventory.empty()||end.ground.at(Game::tower(3)).size()!=1||
+           end.p("B").violations!=1)throw runtime_error("peace pickup or destroyed door");
+    }
+    // 76. Filing liability never transfers with the right to contest.
+    for(const string& choice:vector<string>{"claim B","pass"}){
+        auto g=match();g.p("C").team=g.p("A").team;
+        auto t=play(g,"B -> open A\nrep C A\n"+choice+"\nrep A B\nadmit\n");
+        const auto& end=t.inspectGame();
+        if(end.p("C").hp!=3.5||end.p("B").hp!=3||end.p("A").hp!=4||
+           end.p("B").violations!=1||end.doors.at("A")!=DoorState::Closed)
+            throw runtime_error("false filing penalty escaped or hit the claimant");
+    }
+    // 77. Stun is harm. The pull and the stun must roll back together.
+    for(const string& finish:vector<string>{"C\n","rep C A\npoint r p\npoint r r\npoint r r\n"}){
+        auto g=match();g.p("B").stun=3;g.p("B").stunCap=2;
+        auto t=play(g,"A -> cheat pull B\n"+finish);
+        const auto& b=t.inspectGame().p("B");
+        if(b.stun!=3||b.stunCap!=2||b.location!=Game::inside("B"))
+            throw runtime_error("indirect stun harm survived");
+    }
+    // 78. Theft alone can persist, but it cannot leave an aim on a lost weapon.
+    {
+        auto g=match();g.p("B").location="arena";
+        int gun=g.getGun("B").id;g.aim("B",gun,"church");
+        auto t=play(g,"A -> cheat steal B #2\nC\n");
+        const auto& end=t.inspectGame();
+        if(end.p("A").inventory.size()!=1||!end.p("B").inventory.empty()||end.p("B").aim)
+            throw runtime_error("non-harmful theft or aim ownership");
+    }
+    cout<<"ALL SELF-TESTS PASSED (78 rule groups)\n";
+
 }
 
 } // namespace ot

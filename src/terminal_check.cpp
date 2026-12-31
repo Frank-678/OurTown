@@ -27,7 +27,9 @@ Terminal::CheckResult Terminal::runCheck(const string& expression,optional<strin
         auto words=split_ws(fieldSeparated(action));
         if(words.empty()||isMeta(words[0])||checkPayload(action))throw CommandError("check accepts one actor action, not a shell/meta command.");
 
-        Terminal probe(game,actor,extensions);ActionCommand parsed;
+        Game basis=game;
+        if(!contextualActor&&basis.pendingViolation.active)basis.exOfficioIfNeeded();
+        Terminal probe(std::move(basis),actor,extensions);ActionCommand parsed;
         try{parsed=probe.normalizeAction(action);}catch(const exception& e){ostringstream detail;detail<<"actor="<<actor<<"; action="<<action<<"; INVALID; not a violation; severity=none; "<<e.what();cout<<"CHECK: "<<detail.str()<<"\n";return {"invalid",detail.str()};}
         ostringstream suppressed;streambuf* prior=cout.rdbuf(suppressed.rdbuf());bool consumed=false;
         try{consumed=probe.executeAction(actor,action);cout.rdbuf(prior);}catch(...){cout.rdbuf(prior);throw;}
@@ -46,9 +48,9 @@ Terminal::CheckResult Terminal::runCheck(const string& expression,optional<strin
             cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_3_admin_review",detail.str()};
         }
         if(result.rfind("provisional_",0)==0&&probe.game.pendingViolation.active){
-            const auto& v=probe.game.pendingViolation;int severity=2;string effect="all state effects are provisional and fully rollback on Report/CALLBACK";
+            const auto& v=probe.game.pendingViolation;int severity=2;string effect=v.canKeep?"provisional; may stand only with deliberate intent and no Report or a successful defense":"provisional; harmful effects must roll back";
             if(!v.effectApplied){severity=1;effect="no deterministic state effect";}
-            else if(v.type=="self_teleport"){severity=1;effect="self-position only; it may survive only if the accused wins C-class";}
+            else if(v.type=="self_teleport")severity=1;
             detail<<"VIOLATION; intent="<<intentName(v.intent)<<"; severity="<<severity<<"; "<<effect<<'.';
             cout<<"CHECK: "<<detail.str()<<"\n";return {"violation_severity_"+to_string(severity),detail.str()};
         }

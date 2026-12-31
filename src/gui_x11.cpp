@@ -52,7 +52,7 @@ void render(Display* display,Window window,GC gc,XFontStruct* font,const deque<s
     XSetForeground(display,gc,0xD1D5DB);
     int y=kMargin+font->ascent+kLineHeight;
     for(const auto& line:visible){
-        string clipped=line.substr(0,max(1,(width-2*kMargin)/max(1,font->max_bounds.width)));
+        string clipped=line.substr(0,max(1,(width-2*kMargin)/max<int>(1,font->max_bounds.width)));
         XDrawString(display,window,gc,kMargin,y,clipped.c_str(),static_cast<int>(clipped.size()));
         y+=kLineHeight;
     }

@@ -1,0 +1,30 @@
+name: Offline board
+on:
+  push:
+    paths:
+      - 'web/**'
+      - 'tests/board_test.cjs'
+      - 'src/**'
+      - 'include/**'
+      - 'scripts/*browser*'
+      - '.github/workflows/board.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten
+        run: sudo apt-get update && sudo apt-get install -y emscripten
+      - name: Compile and smoke-test the C++ rules engine
+        run: bash scripts/build_browser.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OurTown
+          path: build/OurTown.html
+          if-no-files-found: error

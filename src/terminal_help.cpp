@@ -46,7 +46,7 @@ Movement and structures
   dog | ctdbd | !!door
 
 Items
-  get knife | get gun | get bullet | +knife | +gun | +bullet
+  get knife [normal|flying from the third consecutive knife] | get gun | get bullet | +knife | +gun | +bullet
   convert #12 | ~#12 | ~knife
   combine bullet bullet
   load gun bullet
@@ -73,15 +73,18 @@ Aim and fire
   Normal stops at the nearest nonempty entity layer; AP hits every layer.
 
 Cultivation / violation / Report
+  kneel | pray | pray | pray peace (or pray rain)   four separate church actions
   cultivate normal|flying          (choice required on first cultivation)
   cheat <actor-action>              deliberate prefix for state-changing actor actions
   cheat move B.roof | teleport B.roof | ~~>B.roof | ~>B.roof
   A marked action is accepted only if its unmarked base action is currently illegal.
   report A on B | rep A B | @A!@B
-  point r s | rps rock scissors | (r:s)
+  claim C | pass                     claim a teammate Report or let it stand
+  admit | contest                    accept the accidental penalty or escalate irrevocably
+  point r s | rps rock scissors | (r:s) | forfeit   deliberate case only
   Intent cannot be typed: ordinary syntax derives accidental; marked syntax derives deliberate.
   After a winner is set, a well-formed but illegal actor action becomes a provisional violation.
-  Its effect remains provisional; only self-position may survive an accused-wins C-class result.
+  Unreported accidental actions roll back. Deliberate effects may stand if unreported or defended successfully, except harm to others.
   Report availability is never announced. Entering the next contest winner triggers CALLBACK.
 
 Read-only adjudication tools
@@ -129,8 +132,8 @@ Free shell statements
   query me|state|map|log [N] | state | me | map | log [20] | history [20] | admin review | undo | language | symbols | defaults | help | quit
   'defaults' shows each player's immutable pre-match parameter-default setting.
 
-Inactive by explicit design in this profile: Church prayer table, identity victory,
-and load/defend/fire Report. Church remains an ordinary map location.
+Inactive by explicit design in this profile: identity victory,
+and load/defend/fire Report.
 ==================================
 )HELP";
         if(extensions&&!extensions->ordered().empty()){
@@ -141,7 +144,7 @@ and load/defend/fire Report. Church remains an ordinary map location.
 
 void Terminal::printLanguage() const{
         cout<<"language OTL version "<<OT_LANGUAGE_VERSION_STRING<<"; profile core; report point; victory team-elimination; "
-              "church ordinary-location; identity off; ldf-report off;\n";
+              "church peace-rain; identity off; ldf-report off;\n";
         cout<<"pipeline: Unicode punctuation -> tokens -> aliases/object-order -> player-scoped defaults -> canonical action -> rule transaction.\n";
         if(actionActor)cout<<"active default context: "<<*actionActor<<"="<<(game.p(*actionActor).language.parameterDefaults?"on":"off")<<".\n";
         else cout<<"active default context: none while waiting for the next-contest winner; use 'defaults' for the per-player table.\n";
@@ -179,7 +182,7 @@ void Terminal::printQuery(const vector<string>& parts) const{
             if(parts.size()!=3)throw CommandError("Usage: query "+subject+" <location>.");
             string dst=resolveMovementTarget(actor,parts[2]);const string& src=game.p(actor).location;
             if(subject=="move"){
-                if(game.canMove(src,dst))cout<<"QUERY move: legal.\n";
+                if(auto landing=game.walkDestination(src,dst))cout<<"QUERY move: legal."<<(*landing==dst?"":" Stops at "+*landing+".")<<"\n";
                 else if(game.canJump(src,dst))cout<<"QUERY move: unavailable; this edge requires jump.\n";
                 else cout<<"QUERY move: unavailable.\n";
             }else{

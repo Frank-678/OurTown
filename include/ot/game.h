@@ -17,10 +17,16 @@ public:
     CompatState compat;
     DogWindow dogWindow;
     FlyWindow flyWindow;
+    int peaceUntil=0,rainUntil=0;
+    bool peaceActive() const{return turn<=peaceUntil;}
+    bool rainActive() const{return turn<=rainUntil;}
+    bool highGround(const string& at) const;
+    void kneel(const string& name);
+    void pray(const string& name,const string& effect);
+    void applyPrayer(Player& q,const string& effect);
     PendingViolation pendingViolation;
     PendingDqReview pendingDqReview;
     ReportCase reportCase;
-    optional<string> restoredActionRight;
     bool administratorDqReviewEnabled=false;
     bool automaticThirdStrikeResolved=false;
 
@@ -76,6 +82,8 @@ public:
 
     bool groundAccessible(const Location& a,const Location& b) const;
     bool canMove(const string& a,const string& b) const;
+    optional<string> walkDestination(const string& from,const string& requested) const;
+    void expireReactions(const string& actor);
     bool canJump(const string& a,const string& b) const;
 
     void requireNearDoor(const Player& q,const string& h) const;
@@ -95,7 +103,7 @@ public:
     void jump31(const string& name);
     void wake(const string& name);
 
-    Item& getKnife(const string& name);
+    Item& getKnife(const string& name,optional<KnifeMode> choice={});
     Item& getGun(const string& name);
     Item& getBullet(const string& name);
 
@@ -138,19 +146,27 @@ public:
 
     DqReviewResult resolvePendingDqReview(DqReviewDecision decision);
 
+    bool settleViolationEffect(const PendingViolation& v);
     optional<CallbackResult> exOfficioIfNeeded();
 
+    bool eligibleBeforeCorrection(const string& player) const;
     void falseReport(const string& reporter,const string& accused);
 
     void report(const string& reporter,const string& accused);
+    void claimReport(optional<string> challenger);
+private:
+    void judgeReport(const string& filer,const string& accused,const string& reporter);
+public:
 
     static int rps(Throw a,Throw b);
 
     void resolveReport(bool reporterWon);
 
-    void adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture);
+    Hearing answerReport(const string& response);
 
-    void pointRound(Throw reporterThrow,Throw accusedThrow);
+    Hearing adjudicationRound(int res,const string& reporterGesture,const string& accusedGesture);
+
+    Hearing pointRound(Throw reporterThrow,Throw accusedThrow);
 
     string compatExpected() const;
     void compatAction(const string& actor,const string& token);
